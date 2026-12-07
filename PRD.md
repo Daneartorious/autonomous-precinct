@@ -123,14 +123,22 @@ Field operations are **never** hardcoded to a fixed beat template. Instead:
 
 ---
 
-## 7. Squad Roster, Psychology & Episodic Memory
+## 7. Squad Roster, Skills, Psychology & Episodic Memory
 
-| Callsign / Name | Role | Personality & Conflict Axis |
-|---|---|---|
-| **Vance** | Squad Lead | Cold, protocol-driven, obsessed with limiting collateral damage & political fallout. Clashes with Kael over excessive force. |
-| **Nyx** | Netrunner | Sleep-deprived, sarcastic, uncovers corporate cover-ups behind cyberpsycho spikes. Dry lounge remarks. |
-| **Kael** | Heavy Breacher | High-chrome cyborg, blunt dark humor, restless when idle, dangerously close to cyberpsychosis threshold; resists mandatory psych evals. |
-| **Sora** | Trauma & Psych-Tech | Clinical yet empathetic; holds medical authority to ground operatives when `chromeLoad` or `cortisol` spikes. |
+Each operative has a distinct **Personality & Voice Profile** (injected into every LLM prompt) and **3 Cyberware / Tactical Skills** that affect both HQ operations and Field Choreography outcomes:
+
+| Callsign / Name | Role | Personality & Voice | Signature Cyberware & Skills |
+|---|---|---|---|
+| **Vance** (`MAX-01`) | Squad Lead | Cold, clipped military-police cadence, protocol-driven, obsessed with limiting collateral damage & political fallout. Clashes with Kael over excessive force. | `Tactical Command Link` (boosts `PERIMETER_LOCK`, dampens squad cortisol spikes), `Kiroshi Mk.4 Ballistic Optics` (precision assessment, reduces collateral), `Protocol Override` (can halt rogue field actions if affinity permits). |
+| **Nyx** (`MAX-02`) | Netrunner | Sleep-deprived, razor-sharp sarcasm, deeply cynical about megacorps, speaks in netrunner slang (*ICE, daemon, flatline*). Lives on Lounge espresso. | `Cyberware Malfunction Daemon` (dominant `QUICKHACK_BREACH`), `Telemetry Siphon` (early `SIGNAL_ANOMALY` detection & spots False Alarms / Corpo cover-ups), `Overclock Breach` (high-risk instant standoff breaker at high `chromeLoad`/`fatigue` cost). |
+| **Kael** (`MAX-03`) | Heavy Breacher | High-chrome cyborg, blunt dark humor, restless when idle, resists mandatory psych evals. Respects competence, mocks hesitation. | `Mantis / Berserk Breach` (dominates `HEAVY_BREACH` & `FIREFIGHT_EXCHANGE`), `Kinetic Subdermal Plating` (high injury resistance, faster `chromeLoad` build-up), `Edge-Runner Volatility` (double-edged: at `chromeLoad >= 75`, can trigger `ROGUE_ACTION`). |
+| **Sora** (`MAX-04`) | Trauma & Psych-Tech | Clinical yet empathetic, calm under fire, speaks with medical/psychiatric precision. Holds medical authority to ground operatives. | `Synaptic De-Escalation` (unlocks/boosts `DE_ESCALATION_TALK` → `SUBJECT_SURRENDER`), `Trauma Stabilizer` (heals `SQUAD_INJURY` in-field & 2x Medbay recovery), `Medical Grounding Authority` (intervenes during HQ `chromeLoad >= 90` flare-ups). |
+
+### Overwatch Squad Command & Holotable Meetings
+- **Overwatch Command Bar:** Beyond 1-on-1 Direct Comms, Overwatch can issue squad-wide directives or summon a **Holotable Briefing / Debrief** on any topic (e.g., *"Address Kael's chromeLoad"*, *"Review Corpo Plaza telemetry"*).
+- **Physical Gathering:** All 4 operatives pathfind to 4 designated waypoints around the Holotable and execute a **single-call 4–6 line roundtable** (`SquadMeetingSchema`).
+- **Tangible Consequences:** Meetings mutate `cortisol` and pairwise `affinityMatrix`, append an entry to the Episodic Ledger, and can set an active **Squad Standing Posture** (`STANDARD_PROTOCOL`, `STRICT_NON_LETHAL`, `WEAPONS_FREE`, `NETRUN_FIRST`, `MANDATORY_PSYCH_EVAL`) that governs subsequent autonomous behavior.
+- **Auto Post-Op Debrief:** After high-casualty, rogue-action, or suspect-escape missions, Vance may automatically convene a brief Holotable debrief referencing the new ledger entry.
 
 ### Psychological Metrics & Consequences
 - `cortisol` (0–100): Stress level; high cortisol degrades composure and increases conflict.
@@ -150,7 +158,9 @@ All LLM responses pass through a tolerant JSON extractor (strips markdown fences
    `{ thought, action, targetZone?, speech?, targetAgentId?, cortisolDelta, affinityDelta? }`
 2. **`BanterExchangeSchema` (Tier 2 — Single-Call Multi-Turn Banter):**
    `{ topic, lines: [{ speakerId, speech, thought? }], cortisolDeltas, affinityDelta }`
-3. **`TacticalBriefingSchema` & `FieldDirectorSchema` (Tier 3 — Ops Planning & Emergent Choreography):**
+3. **`SquadMeetingSchema` (Tier 2/3 — Holotable Briefing, Post-Op Debrief & Overwatch Squad Command):**
+   `{ topic, lines: [{ speakerId, speech, thought? }], recommendedPosture?, cortisolDeltas, affinityDeltas?, ledgerSummary? }`
+4. **`TacticalBriefingSchema` & `FieldDirectorSchema` (Tier 3 — Ops Planning & Emergent Choreography):**
    - Briefing: `{ approach, rationale, dialogue: [{ speakerId, speech }], dissentAgentId? }`
    - Field Phase Batch: `{ phases: [{ primitive, actorId, durationMs, radioComms: [{ speakerId, text }], statEffects? }], pauseForOverwatch?, overwatchPrompt?, overwatchChoices?: [{ id, label, riskTag, description }], finalOutcome?, ledgerSummary? }`
 
