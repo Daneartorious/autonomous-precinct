@@ -2,6 +2,7 @@ import { usePrecinctStore } from '../store/usePrecinctStore';
 import type { AgentAction, AgentId, DistrictId, ZoneId } from '../types/simulation';
 import {
   INITIAL_AGENT_POSITIONS,
+  isTileWalkable,
   pickZoneWaypoint,
   type GridPoint,
 } from './hqMap';
@@ -163,7 +164,12 @@ class PrecinctKinematicsEngine {
   commandAgentToZone(id: AgentId, zone: ZoneId, bubbleText?: string): void {
     const k = this.agents[id];
     this.roamVariant += 1;
-    const wp = pickZoneWaypoint(zone, id, this.roamVariant);
+    const otherTargets: GridPoint[] = AGENT_IDS.filter((other) => other !== id).map((other) => {
+      const ok = this.agents[other];
+      const end = ok.path.length > 0 ? ok.path[ok.path.length - 1] : { x: ok.gridX, y: ok.gridY };
+      return end;
+    });
+    const wp = pickZoneWaypoint(zone, id, this.roamVariant, otherTargets);
     k.assignedZone = zone;
     k.spotLabel = wp.label;
     k.path = findHqPath({ x: k.gridX, y: k.gridY }, wp);
@@ -182,6 +188,37 @@ class PrecinctKinematicsEngine {
         targetZone: 'HOLOTABLE',
         action: 'ATTEND_MEETING',
       });
+    }
+  }
+
+  summonSquadToHangar(): void {
+    for (const id of AGENT_IDS) {
+      this.commandAgentToZone(id, 'AV_HANGAR');
+      usePrecinctStore.getState().updateAgent(id, {
+        targetZone: 'AV_HANGAR',
+        action: 'BOARD_AV',
+      });
+    }
+  }
+
+  setAvIncidentState(
+    state: AvFlightKinematics['state'],
+    districtId: DistrictId | null,
+    progress?: number,
+  ): void {
+    this.av.state = state;
+    this.av.targetDistrictId = districtId;
+    if (typeof progress === 'number') {
+      this.av.progress = progress;
+    }
+    if (state === 'DOCKED') {
+      this.av.hangarAltitude = 0;
+    } else if (state === 'LAUNCHING') {
+      this.av.hangarAltitude = 0.05;
+      this.av.thrusterGlow = 1;
+    } else if (state === 'IN_TRANSIT' || state === 'ON_STATION') {
+      this.av.hangarAltitude = 1;
+      this.av.thrusterGlow = 1;
     }
   }
 
@@ -299,6 +336,9 @@ class PrecinctKinematicsEngine {
       }
     }
 
+    // 2.5. Pairwise Body Collider Separation (agents never overlap or clip through each other)
+    this.resolveAgentBodyCollisions(scaledDt);
+
     // 3. Periodic deterministic stat & clock tick (~every 2.5s sim time)
     this.statTickAccum += scaledDt;
     if (this.statTickAccum >= 2.5) {
@@ -325,6 +365,49 @@ class PrecinctKinematicsEngine {
           case 'AV_HANGAR':
             store.applyAgentDeltas(id, { gearCalibration: 1 });
             break;
+        }
+      }
+    }
+  }
+
+  private resolveAgentBodyCollisions(dt: number): void {
+    const MIN_SEP = 1.08; // ~1.08m solid body collider diameter
+    const pushStrength = Math.min(1, dt * 10);
+
+    for (let i = 0; i < AGENT_IDS.length; i++) {
+      for (let j = i + 1; j < AGENT_IDS.length; j++) {
+        const a = this.agents[AGENT_IDS[i]];
+        const b = this.agents[AGENT_IDS[j]];
+
+        let dx = b.gridX - a.gridX;
+        let dy = b.gridY - a.gridY;
+        let dist = Math.hypot(dx, dy);
+
+        if (dist >= MIN_SEP) continue;
+
+        if (dist < 0.001) {
+          // Deterministic tie-breaker if ever spawned identically
+          dx = i % 2 === 0 ? 1 : -1;
+          dy = j % 2 === 0 ? 0.5 : -0.5;
+          dist = Math.hypot(dx, dy);
+        }
+
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = (MIN_SEP - dist) * 0.52 * pushStrength;
+
+        const nextAx = a.gridX - nx * overlap;
+        const nextAy = a.gridY - ny * overlap;
+        const nextBx = b.gridX + nx * overlap;
+        const nextBy = b.gridY + ny * overlap;
+
+        if (isTileWalkable(Math.round(nextAx), Math.round(nextAy))) {
+          a.gridX = nextAx;
+          a.gridY = nextAy;
+        }
+        if (isTileWalkable(Math.round(nextBx), Math.round(nextBy))) {
+          b.gridX = nextBx;
+          b.gridY = nextBy;
         }
       }
     }

@@ -214,6 +214,7 @@ export function pickZoneWaypoint(
   zone: ZoneId,
   agentId: AgentId,
   variantIndex = 0,
+  occupiedPositions: GridPoint[] = [],
 ): { x: number; y: number; label: string } {
   if (zone === 'HOLOTABLE') {
     const seat = HOLOTABLE_SEATS[agentId];
@@ -221,6 +222,15 @@ export function pickZoneWaypoint(
   }
   const list = HQ_ZONES[zone].waypoints;
   const agentOffset = { vance: 0, nyx: 1, kael: 2, sora: 3 }[agentId];
-  const chosen = list[(agentOffset + variantIndex) % list.length];
-  return chosen;
+
+  // Prefer a waypoint that is at least 1.25 tiles away from all other agents
+  for (let i = 0; i < list.length; i++) {
+    const candidate = list[(agentOffset + variantIndex + i) % list.length];
+    const clash = occupiedPositions.some(
+      (p) => Math.hypot(p.x - candidate.x, p.y - candidate.y) < 1.25,
+    );
+    if (!clash) return candidate;
+  }
+
+  return list[(agentOffset + variantIndex) % list.length];
 }
