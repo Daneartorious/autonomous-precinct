@@ -19,6 +19,14 @@ export function gridToWorld(gx: number, gy: number): [number, number, number] {
   return [gx - HQ_COLS * 0.5 + 0.5, 0, gy - HQ_ROWS * 0.5 + 0.5];
 }
 
+const DOWN_VEC = new THREE.Vector3(0, -1, 0);
+const TEMP_DIR = new THREE.Vector3();
+const TEMP_QUAT = new THREE.Quaternion();
+const VANCE_R_SHOULDER = new THREE.Vector3(0.31, 0.96, 0);
+const VANCE_L_SHOULDER = new THREE.Vector3(-0.31, 0.96, 0);
+const VANCE_READY_GRIP = new THREE.Vector3(0.12, 0.72, 0.23);
+const VANCE_READY_BARREL = new THREE.Vector3(-0.11, 0.77, 0.28);
+
 function lerpAngle(a: number, b: number, t: number): number {
   let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;
@@ -516,14 +524,25 @@ export function ProceduralMaxTacAgent({
 
       if (isCombatReady) {
         if (id === 'vance') {
-          // Two-handed tactical bullpup hold — steady even while walking!
-          const aimSway = Math.sin(t * 2.2) * 0.025 + swing * 0.06;
-          rRx = -1.04 + aimSway;
-          rRy = -0.32;
-          rRz = -0.06;
-          lRx = -1.14 + aimSway;
-          lRy = 0.58;
-          lRz = 0.1;
+          // Exact 3D IK alignment: Right hand grips pistol handle, Left hand grips forward barrel (menyamping across chest)
+          const swayY = Math.sin(t * 2.2) * 0.012 + swing * 0.015;
+          TEMP_DIR.set(
+            VANCE_READY_GRIP.x - VANCE_R_SHOULDER.x,
+            VANCE_READY_GRIP.y + swayY - VANCE_R_SHOULDER.y,
+            VANCE_READY_GRIP.z - VANCE_R_SHOULDER.z,
+          ).normalize();
+          TEMP_QUAT.setFromUnitVectors(DOWN_VEC, TEMP_DIR);
+          rightArmRef.current.quaternion.slerp(TEMP_QUAT, rotT);
+
+          TEMP_DIR.set(
+            VANCE_READY_BARREL.x - VANCE_L_SHOULDER.x,
+            VANCE_READY_BARREL.y + swayY - VANCE_L_SHOULDER.y,
+            VANCE_READY_BARREL.z - VANCE_L_SHOULDER.z,
+          ).normalize();
+          TEMP_QUAT.setFromUnitVectors(DOWN_VEC, TEMP_DIR);
+          leftArmRef.current.quaternion.slerp(TEMP_QUAT, rotT);
+          // Skip Euler override below for Vance combat ready
+          lRx = Number.NaN;
         } else if (id === 'kael') {
           // Agile predator Mantis Blade steady guard stance — vertical razor blades pointing up-forward
           const prowl = Math.sin(t * 2.8) * 0.05 + swing * 0.2;
@@ -563,12 +582,14 @@ export function ProceduralMaxTacAgent({
         }
       }
 
-      leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, lRx, rotT);
-      leftArmRef.current.rotation.y = THREE.MathUtils.lerp(leftArmRef.current.rotation.y, lRy, rotT);
-      leftArmRef.current.rotation.z = THREE.MathUtils.lerp(leftArmRef.current.rotation.z, lRz, rotT);
-      rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, rRx, rotT);
-      rightArmRef.current.rotation.y = THREE.MathUtils.lerp(rightArmRef.current.rotation.y, rRy, rotT);
-      rightArmRef.current.rotation.z = THREE.MathUtils.lerp(rightArmRef.current.rotation.z, rRz, rotT);
+      if (!Number.isNaN(lRx)) {
+        leftArmRef.current.rotation.x = THREE.MathUtils.lerp(leftArmRef.current.rotation.x, lRx, rotT);
+        leftArmRef.current.rotation.y = THREE.MathUtils.lerp(leftArmRef.current.rotation.y, lRy, rotT);
+        leftArmRef.current.rotation.z = THREE.MathUtils.lerp(leftArmRef.current.rotation.z, lRz, rotT);
+        rightArmRef.current.rotation.x = THREE.MathUtils.lerp(rightArmRef.current.rotation.x, rRx, rotT);
+        rightArmRef.current.rotation.y = THREE.MathUtils.lerp(rightArmRef.current.rotation.y, rRy, rotT);
+        rightArmRef.current.rotation.z = THREE.MathUtils.lerp(rightArmRef.current.rotation.z, rRz, rotT);
+      }
     }
 
     if (nyxHoloRef.current) {
@@ -763,10 +784,10 @@ export function ProceduralMaxTacAgent({
             </group>
           ))}
 
-          {/* VANCE COMBAT READY: Two-Handed Bullpup Rifle Held Across Chest/Hands */}
+          {/* VANCE COMBAT READY (MENYAMPING): Rifle locked across chest touching Right Hand (handle) & Left Hand (barrel) */}
           {id === 'vance' && isCombatReady && (
-            <group position={[0.08, 0.78, 0.34]} rotation={[0.04, -0.18, 0.06]}>
-              <VanceBullpupRifle scale={1.02} showLaser />
+            <group position={[0.16, 0.81, 0.22]} rotation={[-0.11, -1.34, 0]}>
+              <VanceBullpupRifle scale={1.0} showLaser={false} />
             </group>
           )}
 

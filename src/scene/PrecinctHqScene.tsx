@@ -781,67 +781,226 @@ function HighAltitudeCloudsAndTraffic() {
   );
 }
 
+type SkyscraperStyle =
+  | 'ARASAKA_TIERED'
+  | 'TWIN_SKYBRIDGE'
+  | 'OCTAGON_SPIRE'
+  | 'HOLO_MEGABLOCK'
+  | 'SLANTED_APEX';
+
 /**
- * Refined Multi-Layered Cyberpunk 2077 Night City Megablock Skyline around the Penthouse.
+ * Varied, Non-Repetitive Cyberpunk 2077 Night City Megablock Skyline around the Penthouse.
+ * 5 distinct architectural archetypes: Tiered Ziggurat, Twin Skybridge, Octagonal Glass Spire,
+ * Holo-Billboard Megablock, and Slanted-Roof Corpo Tower.
  */
 function NightCitySkylineBackdrop({ towerTex }: { towerTex: THREE.CanvasTexture }) {
   const towers = useMemo(
-    () => [
-      // North skyline (hero backdrop visible through penthouse glass)
-      { x: -20, z: -18, w: 4.2, h: 24, color: '#00F0FF', accent2: '#FF2A85', spire: true },
-      { x: -13, z: -19, w: 4.8, h: 30, color: '#FCEE0A', accent2: '#00F0FF', spire: true },
-      { x: -5, z: -18, w: 4.4, h: 34, color: '#FF2A85', accent2: '#FCEE0A', spire: true },
-      { x: 3, z: -21, w: 5.2, h: 29, color: '#00F0FF', accent2: '#9D4EDD', spire: false },
-      { x: 11, z: -18, w: 4.2, h: 32, color: '#FF9E00', accent2: '#FF003C', spire: true },
-      { x: 19, z: -16, w: 4.0, h: 25, color: '#00FF9D', accent2: '#00F0FF', spire: false },
-      // Deeper second skyline row for dramatic depth
-      { x: -16, z: -27, w: 5.8, h: 38, color: '#9D4EDD', accent2: '#FF2A85', spire: true },
-      { x: 0, z: -29, w: 6.2, h: 42, color: '#00F0FF', accent2: '#FCEE0A', spire: true },
-      { x: 15, z: -26, w: 5.5, h: 36, color: '#FF003C', accent2: '#FF9E00', spire: true },
-      // West skyline
-      { x: -21, z: -9, w: 4.4, h: 26, color: '#FF003C', accent2: '#FCEE0A', spire: false },
-      { x: -22, z: -1, w: 4.6, h: 24, color: '#9D4EDD', accent2: '#00F0FF', spire: true },
-      { x: -21, z: 8, w: 4.2, h: 21, color: '#00F0FF', accent2: '#FF2A85', spire: false },
-      // Lower foreground/side distant towers peeking through clouds
-      { x: 22, z: -5, w: 4.0, h: 19, color: '#FCEE0A', accent2: '#00F0FF', spire: false },
-      { x: 23, z: 6, w: 4.2, h: 17, color: '#FF2A85', accent2: '#9D4EDD', spire: false },
+    (): Array<{
+      x: number;
+      z: number;
+      w: number;
+      h: number;
+      color: string;
+      accent2: string;
+      style: SkyscraperStyle;
+      rotY?: number;
+    }> => [
+      // North Hero Skyline
+      { x: -20, z: -18, w: 4.4, h: 26, color: '#00F0FF', accent2: '#FF2A85', style: 'HOLO_MEGABLOCK' },
+      { x: -12.5, z: -20, w: 4.8, h: 32, color: '#FCEE0A', accent2: '#00F0FF', style: 'TWIN_SKYBRIDGE' },
+      { x: -4.5, z: -19, w: 4.6, h: 36, color: '#FF003C', accent2: '#FCEE0A', style: 'ARASAKA_TIERED' },
+      { x: 4.0, z: -21, w: 4.6, h: 31, color: '#00F0FF', accent2: '#9D4EDD', style: 'OCTAGON_SPIRE' },
+      { x: 12.0, z: -18.5, w: 4.4, h: 33, color: '#FF9E00', accent2: '#FF2A85', style: 'SLANTED_APEX' },
+      { x: 19.5, z: -16, w: 4.2, h: 25, color: '#00FF9D', accent2: '#00F0FF', style: 'HOLO_MEGABLOCK' },
+      // Deep Distant Horizon Megatowers
+      { x: -16, z: -28, w: 5.8, h: 42, color: '#9D4EDD', accent2: '#FF2A85', style: 'ARASAKA_TIERED' },
+      { x: 0.5, z: -30, w: 6.0, h: 46, color: '#00F0FF', accent2: '#FCEE0A', style: 'OCTAGON_SPIRE' },
+      { x: 15.5, z: -27, w: 5.6, h: 39, color: '#FF2A85', accent2: '#FCEE0A', style: 'TWIN_SKYBRIDGE' },
+      // West Skyline
+      { x: -21.5, z: -9.5, w: 4.4, h: 28, color: '#FF003C', accent2: '#FCEE0A', style: 'SLANTED_APEX', rotY: Math.PI / 2 },
+      { x: -22.5, z: -1.0, w: 4.4, h: 26, color: '#9D4EDD', accent2: '#00F0FF', style: 'OCTAGON_SPIRE' },
+      { x: -21.5, z: 8.0, w: 4.4, h: 23, color: '#00F0FF', accent2: '#FF2A85', style: 'HOLO_MEGABLOCK', rotY: Math.PI / 2 },
+      // East Mid-Distance Towers peeking above clouds
+      { x: 22.5, z: -5.5, w: 4.2, h: 21, color: '#FCEE0A', accent2: '#00F0FF', style: 'TWIN_SKYBRIDGE', rotY: -Math.PI / 2 },
+      { x: 23.0, z: 6.0, w: 4.0, h: 19, color: '#FF2A85', accent2: '#9D4EDD', style: 'ARASAKA_TIERED' },
     ],
     [],
   );
 
   return (
     <group>
-      {towers.map((t, idx) => (
-        <group key={idx} position={[t.x, t.h * 0.5 - 16, t.z]}>
-          <mesh>
-            <boxGeometry args={[t.w, t.h, t.w]} />
-            <meshStandardMaterial map={towerTex} color="#1a243d" metalness={0.55} roughness={0.48} />
-          </mesh>
-          {/* Glowing Vertical Neon Architectural Strip */}
-          <mesh position={[-t.w * 0.28, 0, t.w * 0.51]}>
-            <boxGeometry args={[0.24, t.h * 0.85, 0.06]} />
-            <meshStandardMaterial color={t.color} emissive={t.color} emissiveIntensity={2.6} />
-          </mesh>
-          {/* Cyberpunk Holographic Billboard Band */}
-          <mesh position={[0.25, t.h * 0.22, t.w * 0.53]}>
-            <boxGeometry args={[t.w * 0.72, 1.5, 0.08]} />
-            <meshStandardMaterial color={t.accent2} emissive={t.accent2} emissiveIntensity={2.2} />
-          </mesh>
-          {/* Corporate Roof Crown & Antenna Spire */}
-          {t.spire && (
-            <group position={[0, t.h * 0.5, 0]}>
-              <mesh position={[0, 1.6, 0]}>
-                <cylinderGeometry args={[0.06, 0.14, 3.2, 6]} />
-                <meshStandardMaterial color="#2a3854" metalness={0.85} roughness={0.3} />
-              </mesh>
-              <mesh position={[0, 3.25, 0]}>
-                <sphereGeometry args={[0.18, 8, 8]} />
-                <meshStandardMaterial color="#FF003C" emissive="#FF003C" emissiveIntensity={3.6} />
-              </mesh>
-            </group>
-          )}
-        </group>
-      ))}
+      {towers.map((t, idx) => {
+        const baseY = -17;
+        return (
+          <group key={idx} position={[t.x, baseY, t.z]} rotation={[0, t.rotY ?? 0, 0]}>
+            {/* 1. ARASAKA TIERED NEO-BRUTALIST ZIGGURAT SPIRE */}
+            {t.style === 'ARASAKA_TIERED' && (
+              <group>
+                {/* Wide Armored Base Tier */}
+                <mesh position={[0, t.h * 0.25, 0]}>
+                  <boxGeometry args={[t.w * 1.15, t.h * 0.5, t.w * 1.15]} />
+                  <meshStandardMaterial map={towerTex} color="#182036" metalness={0.58} roughness={0.45} />
+                </mesh>
+                {/* Narrower Mid Tier */}
+                <mesh position={[0, t.h * 0.65, 0]}>
+                  <boxGeometry args={[t.w * 0.82, t.h * 0.34, t.w * 0.82]} />
+                  <meshStandardMaterial map={towerTex} color="#1e2740" metalness={0.65} roughness={0.38} />
+                </mesh>
+                {/* Crown Penthouse Block + Pagoda Neon Rim */}
+                <mesh position={[0, t.h * 0.9, 0]}>
+                  <boxGeometry args={[t.w * 0.56, t.h * 0.18, t.w * 0.56]} />
+                  <meshStandardMaterial color="#121829" metalness={0.78} roughness={0.3} />
+                </mesh>
+                <mesh position={[0, t.h * 0.82, 0]}>
+                  <boxGeometry args={[t.w * 0.92, 0.22, t.w * 0.92]} />
+                  <meshStandardMaterial color={t.color} emissive={t.color} emissiveIntensity={2.6} />
+                </mesh>
+                {/* Twin Corporate Antenna Needles */}
+                {[-0.65, 0.65].map((ox) => (
+                  <group key={ox} position={[ox, t.h, 0]}>
+                    <mesh position={[0, 1.8, 0]}>
+                      <cylinderGeometry args={[0.05, 0.12, 3.6, 6]} />
+                      <meshStandardMaterial color="#2a3652" metalness={0.85} roughness={0.28} />
+                    </mesh>
+                    <mesh position={[0, 3.65, 0]}>
+                      <sphereGeometry args={[0.17, 8, 8]} />
+                      <meshStandardMaterial color="#FF003C" emissive="#FF003C" emissiveIntensity={3.6} />
+                    </mesh>
+                  </group>
+                ))}
+              </group>
+            )}
+
+            {/* 2. TWIN ARMORED TOWERS CONNECTED BY GLOWING SKYBRIDGE */}
+            {t.style === 'TWIN_SKYBRIDGE' && (
+              <group>
+                {/* Left Slab */}
+                <mesh position={[-t.w * 0.34, t.h * 0.48, 0]}>
+                  <boxGeometry args={[t.w * 0.44, t.h * 0.96, t.w * 0.78]} />
+                  <meshStandardMaterial map={towerTex} color="#1a243d" metalness={0.62} roughness={0.42} />
+                </mesh>
+                {/* Right Taller Slab */}
+                <mesh position={[t.w * 0.34, t.h * 0.54, 0]}>
+                  <boxGeometry args={[t.w * 0.44, t.h * 1.08, t.w * 0.78]} />
+                  <meshStandardMaterial map={towerTex} color="#202b47" metalness={0.65} roughness={0.4} />
+                </mesh>
+                {/* Glowing Elevated Skybridge Connecting Both Towers */}
+                <mesh position={[0, t.h * 0.66, 0]}>
+                  <boxGeometry args={[t.w * 0.55, 1.35, t.w * 0.42]} />
+                  <meshStandardMaterial color="#10253b" metalness={0.8} roughness={0.2} />
+                </mesh>
+                <mesh position={[0, t.h * 0.66, t.w * 0.22]}>
+                  <boxGeometry args={[t.w * 0.52, 0.32, 0.08]} />
+                  <meshStandardMaterial color={t.accent2} emissive={t.accent2} emissiveIntensity={2.8} />
+                </mesh>
+                {/* Vertical Edge Light Rails */}
+                <mesh position={[-t.w * 0.57, t.h * 0.48, t.w * 0.39]}>
+                  <boxGeometry args={[0.16, t.h * 0.88, 0.16]} />
+                  <meshStandardMaterial color={t.color} emissive={t.color} emissiveIntensity={2.4} />
+                </mesh>
+                <mesh position={[t.w * 0.57, t.h * 0.54, t.w * 0.39]}>
+                  <boxGeometry args={[0.16, t.h * 0.95, 0.16]} />
+                  <meshStandardMaterial color={t.color} emissive={t.color} emissiveIntensity={2.4} />
+                </mesh>
+              </group>
+            )}
+
+            {/* 3. OCTAGONAL GLASS CORPO SPIRE WITH NEON RING FLOORS */}
+            {t.style === 'OCTAGON_SPIRE' && (
+              <group>
+                <mesh position={[0, t.h * 0.48, 0]}>
+                  <cylinderGeometry args={[t.w * 0.48, t.w * 0.58, t.h * 0.96, 8]} />
+                  <meshStandardMaterial map={towerTex} color="#162844" metalness={0.78} roughness={0.28} />
+                </mesh>
+                {/* Glowing Horizontal Neon Floor Rings */}
+                {[0.38, 0.62, 0.84, 0.96].map((frac, ri) => (
+                  <mesh key={ri} position={[0, t.h * frac, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                    <torusGeometry args={[t.w * (0.55 - frac * 0.07), 0.11, 8, 8]} />
+                    <meshStandardMaterial
+                      color={ri % 2 === 0 ? t.color : t.accent2}
+                      emissive={ri % 2 === 0 ? t.color : t.accent2}
+                      emissiveIntensity={2.6}
+                    />
+                  </mesh>
+                ))}
+                {/* Domed Glass Observatory Crown */}
+                <mesh position={[0, t.h * 0.96, 0]}>
+                  <sphereGeometry args={[t.w * 0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
+                  <meshStandardMaterial
+                    color={t.color}
+                    emissive={t.color}
+                    emissiveIntensity={0.8}
+                    transparent
+                    opacity={0.72}
+                  />
+                </mesh>
+              </group>
+            )}
+
+            {/* 4. HOLO-BILLBOARD MEGABLOCK WITH FLOATING NEON SIGNAGE */}
+            {t.style === 'HOLO_MEGABLOCK' && (
+              <group>
+                <mesh position={[0, t.h * 0.5, 0]}>
+                  <boxGeometry args={[t.w, t.h, t.w * 0.92]} />
+                  <meshStandardMaterial map={towerTex} color="#1b2238" metalness={0.55} roughness={0.48} />
+                </mesh>
+                {/* Protruding Floating Cyberpunk Neon Billboards */}
+                <group position={[0, t.h * 0.72, t.w * 0.56]}>
+                  <mesh>
+                    <boxGeometry args={[t.w * 1.18, 2.8, 0.14]} />
+                    <meshStandardMaterial color="#0b1020" metalness={0.8} roughness={0.3} />
+                  </mesh>
+                  <mesh position={[0, 0, 0.09]}>
+                    <planeGeometry args={[t.w * 1.06, 2.3]} />
+                    <meshStandardMaterial
+                      color={t.accent2}
+                      emissive={t.accent2}
+                      emissiveIntensity={2.2}
+                    />
+                  </mesh>
+                </group>
+                {/* Secondary Side Vertical Holographic Banner */}
+                <mesh position={[t.w * 0.56, t.h * 0.58, 0]}>
+                  <boxGeometry args={[0.14, 7.5, 1.4]} />
+                  <meshStandardMaterial color={t.color} emissive={t.color} emissiveIntensity={2.4} />
+                </mesh>
+                {/* Rooftop Cooling Pods */}
+                {[-0.9, 0.9].map((cx) => (
+                  <mesh key={cx} position={[cx, t.h + 0.55, 0]}>
+                    <cylinderGeometry args={[0.62, 0.68, 1.1, 10]} />
+                    <meshStandardMaterial color="#25314a" metalness={0.75} roughness={0.35} />
+                  </mesh>
+                ))}
+              </group>
+            )}
+
+            {/* 5. SLANTED-ROOF ASYMMETRIC CORPO TOWER + EXTERNAL ELEVATOR RAIL */}
+            {t.style === 'SLANTED_APEX' && (
+              <group>
+                <mesh position={[0, t.h * 0.45, 0]}>
+                  <boxGeometry args={[t.w, t.h * 0.9, t.w * 0.9]} />
+                  <meshStandardMaterial map={towerTex} color="#1c243b" metalness={0.64} roughness={0.38} />
+                </mesh>
+                {/* Dramatic Slanted Bevel Crown Roof */}
+                <mesh position={[0, t.h * 0.94, 0]} rotation={[0, 0, -0.38]}>
+                  <boxGeometry args={[t.w * 1.04, 2.6, t.w * 0.88]} />
+                  <meshStandardMaterial color="#151d30" metalness={0.8} roughness={0.28} />
+                </mesh>
+                {/* Glowing Diagonal Roof Edge Neon Strip */}
+                <mesh position={[0, t.h * 0.985, t.w * 0.46]} rotation={[0, 0, -0.38]}>
+                  <boxGeometry args={[t.w * 1.06, 0.24, 0.1]} />
+                  <meshStandardMaterial color={t.color} emissive={t.color} emissiveIntensity={2.8} />
+                </mesh>
+                {/* Glowing External Mag-Lev Elevator Track */}
+                <mesh position={[-t.w * 0.3, t.h * 0.46, t.w * 0.48]}>
+                  <boxGeometry args={[0.38, t.h * 0.86, 0.24]} />
+                  <meshStandardMaterial color={t.accent2} emissive={t.accent2} emissiveIntensity={2.0} />
+                </mesh>
+              </group>
+            )}
+          </group>
+        );
+      })}
     </group>
   );
 }

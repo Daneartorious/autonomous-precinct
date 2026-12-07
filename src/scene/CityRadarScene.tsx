@@ -1,12 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
 import { Html, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Navigation } from 'lucide-react';
+import { AlertTriangle, Eye, Navigation } from 'lucide-react';
 import * as THREE from 'three';
+import { cognitiveEngine } from '../engine/cognitiveEngine';
 import { kinematicsEngine } from '../engine/kinematics';
 import { usePrecinctStore } from '../store/usePrecinctStore';
 import type { DistrictId } from '../types/simulation';
 import { ProceduralMaxTacAv } from './ProceduralMaxTacAv';
+import { TacticalSatLinkScene } from './TacticalSatLinkScene';
 
 interface District3DLayout {
   id: DistrictId;
@@ -280,8 +282,30 @@ function DistrictCluster({
 
 export function CityRadarScene() {
   const districts = usePrecinctStore((s) => s.districts);
+  const activeIncident = usePrecinctStore((s) => s.activeIncident);
   const [selectedDistrict, setSelectedDistrict] = useState<DistrictId>('kabuki_market');
+  const [preferRadarDuringOp, setPreferRadarDuringOp] = useState(false);
+
   const activeDistrict = districts[selectedDistrict];
+  const showSatLink =
+    Boolean(activeIncident && activeIncident.stage === 'FIELD_ENGAGEMENT') &&
+    !preferRadarDuringOp;
+
+  if (showSatLink && activeIncident) {
+    return (
+      <div className="relative h-full w-full">
+        <TacticalSatLinkScene incident={activeIncident} />
+        <button
+          type="button"
+          onClick={() => setPreferRadarDuringOp(true)}
+          className="cyber-clip-sm absolute right-4 bottom-14 z-30 flex items-center gap-1.5 border border-[#00F0FF] bg-[#070B16]/92 px-3 py-1.5 text-[10px] font-bold tracking-wider text-[#00F0FF] transition hover:bg-[#00F0FF] hover:text-[#070B16]"
+        >
+          <Eye className="h-3.5 w-3.5" />
+          VIEW FULL CITY RADAR
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="relative z-0 isolate h-full w-full overflow-hidden bg-[#070b18]">
@@ -386,14 +410,36 @@ export function CityRadarScene() {
             <div className="font-bold text-[#00F0FF]">{activeDistrict.civilianDensity}%</div>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => kinematicsEngine.launchTestAvSortie(selectedDistrict)}
-          className="cyber-clip-sm flex w-full items-center justify-center gap-1.5 border border-[#00F0FF] bg-[#00F0FF]/20 py-2 text-[11px] font-bold tracking-wider text-[#00F0FF] transition hover:bg-[#00F0FF] hover:text-[#070B16]"
-        >
-          <Navigation className="h-3.5 w-3.5" />
-          LAUNCH AV RECON SORTIE
-        </button>
+        <div className="flex flex-col gap-1.5">
+          {activeIncident && activeIncident.stage === 'FIELD_ENGAGEMENT' && (
+            <button
+              type="button"
+              onClick={() => setPreferRadarDuringOp(false)}
+              className="cyber-clip-sm flex w-full items-center justify-center gap-1.5 border border-[#FF003C] bg-[#FF003C]/20 py-2 text-[11px] font-bold tracking-wider text-[#FF003C] transition hover:bg-[#FF003C] hover:text-white"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              RETURN TO 3D SAT-LINK FEED
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={Boolean(activeIncident)}
+            onClick={() => cognitiveEngine.spawnCityIncident(selectedDistrict, 82)}
+            className="cyber-clip-sm flex w-full items-center justify-center gap-1.5 border border-[#FF003C] bg-[#FF003C]/20 py-2 text-[11px] font-bold tracking-wider text-[#FF003C] transition hover:bg-[#FF003C] hover:text-white disabled:opacity-40"
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            {activeIncident ? 'INCIDENT IN PROGRESS' : 'SPAWN CITY INCIDENT'}
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(activeIncident)}
+            onClick={() => kinematicsEngine.launchTestAvSortie(selectedDistrict)}
+            className="cyber-clip-sm flex w-full items-center justify-center gap-1.5 border border-[#00F0FF] bg-[#00F0FF]/15 py-1.5 text-[10px] font-bold tracking-wider text-[#00F0FF] transition hover:bg-[#00F0FF] hover:text-[#070B16] disabled:opacity-40"
+          >
+            <Navigation className="h-3.5 w-3.5" />
+            LAUNCH AV RECON SORTIE
+          </button>
+        </div>
       </div>
     </div>
   );
