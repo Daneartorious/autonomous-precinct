@@ -584,9 +584,9 @@ export function TacticalSatLinkScene({ incident }: { incident: ActiveIncident })
             </RoundedBox>
           ))}
 
-          {/* Hovering MaxTac AV Gunship Overhead with Volumetric Spotlight Cone */}
-          <group position={[0, 5.2, 0.5]}>
-            <ProceduralMaxTacAv scale={0.75} thrusterIntensity={1.0} rotation={[0.08, Math.PI, 0]} />
+          {/* Hovering MaxTac Manticore AV Overhead with Open Side Bay Doors & Spotlight Cone */}
+          <group position={[0, 5.6, 0.8]}>
+            <ProceduralMaxTacAv scale={0.55} thrusterIntensity={1.0} doorOpen={1} rotation={[0.08, Math.PI, 0]} />
             <mesh position={[0, -2.6, -1.6]} rotation={[0.35, 0, 0]}>
               <coneGeometry args={[2.8, 5.6, 20, 1, true]} />
               <meshBasicMaterial

@@ -166,7 +166,7 @@ function FlyingCityAv() {
         <meshBasicMaterial color="#000000" transparent opacity={0.55} />
       </mesh>
       <group ref={avRef}>
-        <ProceduralMaxTacAv scale={0.48} thrusterIntensity={1} />
+        <ProceduralMaxTacAv scale={0.28} thrusterIntensity={1} />
       </group>
     </group>
   );

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { OrbitControls, RoundedBox, Text } from '@react-three/drei';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { HQ_COLS, HQ_ROWS } from '../engine/hqMap';
+import { AV_CENTER_GRID, HQ_COLS, HQ_ROWS } from '../engine/hqMap';
 import { kinematicsEngine } from '../engine/kinematics';
 import type { AgentId } from '../types/simulation';
 import { ProceduralMaxTacAgent, gridToWorld } from './ProceduralMaxTacAgent';
@@ -624,40 +624,56 @@ function DecompressionLoungeInterior() {
 }
 
 /**
- * AV Hangar Interior: Hazard-Striped Reinforced Pad, Overhead Steel Gantry & MaxTac AV Gunship.
+ * Expanded AV Hangar Interior: Massive Hazard-Striped Landing Deck, Overhead Steel Gantries
+ * & Full-Scale Militech Manticore MaxTac AV with Live Sliding Side Doors.
  */
 function HangarInterior({ hazardTex }: { hazardTex: THREE.CanvasTexture }) {
   const avGroupRef = useRef<THREE.Group | null>(null);
-  const [ax, , az] = gridToWorld(18.5, 11);
+  const avDoorRef = useRef(0);
+  const [ax, , az] = gridToWorld(AV_CENTER_GRID.x, AV_CENTER_GRID.y);
+
+  // Sync doorTarget cleanly to React state only when it flips (0 <-> 1)
+  const doorStateRef = useRef(0);
+  const [, setDoorRenderTick] = useMemo(() => [0, () => {}], []);
+  void setDoorRenderTick;
 
   useFrame(({ clock }) => {
-    if (!avGroupRef.current) return;
     const av = kinematicsEngine.av;
-    const hover = av.state === 'DOCKED' ? 0 : Math.sin(clock.getElapsedTime() * 4) * 0.08;
+    avDoorRef.current = av.doorTarget;
+    if (av.doorTarget !== doorStateRef.current) {
+      doorStateRef.current = av.doorTarget;
+    }
+    if (!avGroupRef.current) return;
+    const hover = av.state === 'DOCKED' ? 0 : Math.sin(clock.getElapsedTime() * 4) * 0.09;
     const visible =
       av.state === 'DOCKED' || av.state === 'LAUNCHING' || av.state === 'RETURNING';
     avGroupRef.current.visible = visible;
-    avGroupRef.current.position.y = av.hangarAltitude * 5.2 + hover;
+    avGroupRef.current.position.y = av.hangarAltitude * 6.2 + hover;
   });
 
   return (
     <group position={[ax, 0, az]}>
-      {/* Textured Diagonal Yellow/Black Hazard Border Frame */}
+      {/* Enlarged Textured Diagonal Yellow/Black Hazard Landing Pad Frame */}
       {[
-        { p: [0, 0.022, -2.0], s: [4.6, 0.36] },
-        { p: [0, 0.022, 2.0], s: [4.6, 0.36] },
-        { p: [-2.12, 0.022, 0], s: [0.36, 3.65] },
-        { p: [2.12, 0.022, 0], s: [0.36, 3.65] },
+        { p: [0, 0.022, -3.15], s: [6.4, 0.38] },
+        { p: [0, 0.022, 3.15], s: [6.4, 0.38] },
+        { p: [-3.02, 0.022, 0], s: [0.38, 6.0] },
+        { p: [3.02, 0.022, 0], s: [0.38, 6.0] },
       ].map((strip, idx) => (
-        <mesh key={idx} position={strip.p as [number, number, number]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <mesh
+          key={idx}
+          position={strip.p as [number, number, number]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          receiveShadow
+        >
           <planeGeometry args={strip.s as [number, number]} />
           <meshStandardMaterial map={hazardTex} roughness={0.5} />
         </mesh>
       ))}
 
-      {/* Inner Cyan Targeting Pad Circle */}
+      {/* Inner Cyan Pad Targeting Ring */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.025, 0]}>
-        <ringGeometry args={[1.4, 1.52, 32]} />
+        <ringGeometry args={[2.1, 2.24, 36]} />
         <meshStandardMaterial
           color="#00F0FF"
           emissive="#00F0FF"
@@ -666,24 +682,60 @@ function HangarInterior({ hazardTex }: { hazardTex: THREE.CanvasTexture }) {
         />
       </mesh>
 
+      {/* Left & Right Boarding Lane Guide Strips on Floor */}
+      {[-3.45, 3.45].map((lx, i) => (
+        <mesh key={i} position={[lx, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.14, 3.6]} />
+          <meshStandardMaterial color="#FCEE0A" emissive="#FCEE0A" emissiveIntensity={1.4} />
+        </mesh>
+      ))}
+
       {/* Armored Hangar Bay Structural Gantry Columns */}
-      {[-2.4, 2.4].map((gx, i) => (
-        <group key={i} position={[gx, 0, -2.35]}>
-          <RoundedBox args={[0.38, 2.75, 0.38]} radius={0.04} smoothness={2} position={[0, 1.38, 0]} castShadow>
+      {[-3.3, 3.3].map((gx, i) => (
+        <group key={i} position={[gx, 0, -3.45]}>
+          <RoundedBox args={[0.42, 3.3, 0.42]} radius={0.04} smoothness={2} position={[0, 1.65, 0]} castShadow>
             <meshStandardMaterial color="#1f293d" metalness={0.82} roughness={0.32} />
           </RoundedBox>
-          <mesh position={[0, 2.55, 0.2]}>
-            <boxGeometry args={[0.26, 0.14, 0.06]} />
+          <mesh position={[0, 3.05, 0.22]}>
+            <boxGeometry args={[0.28, 0.16, 0.06]} />
             <meshStandardMaterial color="#FF003C" emissive="#FF003C" emissiveIntensity={3.0} />
           </mesh>
         </group>
       ))}
 
       <group ref={avGroupRef}>
-        <ProceduralMaxTacAv rotation={[0, -Math.PI * 0.25, 0]} scale={1.0} thrusterIntensity={0.75} />
+        <HangarManticoreWrapper />
       </group>
-      <pointLight position={[0, 2.6, 0]} color="#00F0FF" intensity={2.2} distance={8} />
-      <pointLight position={[1.8, 1.9, 1.5]} color="#FF003C" intensity={1.4} distance={6.5} />
+      <pointLight position={[0, 3.8, 0]} color="#00F0FF" intensity={2.6} distance={10} />
+      <pointLight position={[2.4, 2.2, 2.2]} color="#FF003C" intensity={1.5} distance={7.5} />
+    </group>
+  );
+}
+
+/**
+ * Bridges kinematicsEngine.av.doorTarget smoothly into ProceduralMaxTacAv's sliding side doors.
+ */
+function HangarManticoreWrapper() {
+  const doorRef = useRef(0);
+  const groupRef = useRef<THREE.Group | null>(null);
+  const [doorOpen, setDoorOpen] = useState(0);
+
+  useFrame(() => {
+    const target = kinematicsEngine.av.doorTarget;
+    if (target !== doorRef.current) {
+      doorRef.current = target;
+      setDoorOpen(target);
+    }
+  });
+
+  return (
+    <group ref={groupRef}>
+      <ProceduralMaxTacAv
+        rotation={[0, 0, 0]}
+        scale={1.0}
+        thrusterIntensity={0.75}
+        doorOpen={doorOpen}
+      />
     </group>
   );
 }
@@ -1118,25 +1170,25 @@ function PrecinctBuilding() {
         <meshStandardMaterial map={tex.deck} metalness={0.42} roughness={0.44} />
       </mesh>
 
-      {/* Distinct Textured Room Floors (y = 0.008 cleanly above base deck) */}
-      {/* Armory Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-7.5, 0.008, -4.0]} receiveShadow>
+      {/* Distinct Textured Room Floors (y = 0.008 cleanly above base deck, synced to 28x16 map) */}
+      {/* Armory Floor (x: 1..7 -> world -9.5) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-9.5, 0.008, -4.0]} receiveShadow>
         <planeGeometry args={[7.0, 6.0]} />
         <meshStandardMaterial map={tex.armory} metalness={0.55} roughness={0.42} />
       </mesh>
-      {/* Medbay Floor */}
+      {/* Medbay Floor (x: 16..26 -> world +7.5) */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[7.5, 0.008, -4.0]} receiveShadow>
-        <planeGeometry args={[7.0, 6.0]} />
+        <planeGeometry args={[11.0, 6.0]} />
         <meshStandardMaterial map={tex.medbay} metalness={0.28} roughness={0.32} />
       </mesh>
-      {/* Decompression Lounge Carpet Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-6.0, 0.008, 3.5]} receiveShadow>
-        <planeGeometry args={[10.0, 7.0]} />
+      {/* Decompression Lounge Carpet Floor (x: 1..11 -> world -7.5) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-7.5, 0.008, 3.5]} receiveShadow>
+        <planeGeometry args={[11.0, 7.0]} />
         <meshStandardMaterial map={tex.lounge} metalness={0.12} roughness={0.78} />
       </mesh>
-      {/* AV Hangar Concrete Tarmac Floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[5.5, 0.008, 3.5]} receiveShadow>
-        <planeGeometry args={[11.0, 7.0]} />
+      {/* Expanded AV Hangar Concrete Tarmac Floor (x: 13..26 -> world +6.0) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[6.0, 0.008, 3.5]} receiveShadow>
+        <planeGeometry args={[14.0, 7.0]} />
         <meshStandardMaterial map={tex.hangar} metalness={0.22} roughness={0.68} />
       </mesh>
 
@@ -1209,36 +1261,38 @@ function PrecinctBuilding() {
       </mesh>
 
       {/* Ribbed Cyberpunk Acoustic / Conduit Wall Accents */}
-      <CyberWallSlats position={[-11.78, 0.2, 3.8]} rotationY={Math.PI / 2} width={3.2} height={2.1} accent="#FF2A85" />
-      <CyberWallSlats position={[-11.78, 0.2, -3.8]} rotationY={Math.PI / 2} width={2.8} height={2.1} accent="#FF9E00" />
-      <CyberWallSlats position={[0, 0.2, -7.78]} width={3.2} height={2.1} accent="#00F0FF" />
+      <CyberWallSlats position={[-13.78, 0.2, 3.8]} rotationY={Math.PI / 2} width={3.2} height={2.1} accent="#FF2A85" />
+      <CyberWallSlats position={[-13.78, 0.2, -3.8]} rotationY={Math.PI / 2} width={2.8} height={2.1} accent="#FF9E00" />
+      <CyberWallSlats position={[-2.0, 0.2, -7.78]} width={3.2} height={2.1} accent="#00F0FF" />
 
-      {/* ================= INTERIOR FRAMED GLASS PARTITIONS & DOORWAY PORTALS ================= */}
-      {/* Armory | Holotable Partition + Doorway */}
-      <FramedGlassWall position={[-3.5, 0, -5.8]} length={3.4} rotationY={Math.PI / 2} accent="#FF9E00" />
-      <CyberDoorwayPortal position={[-3.5, 0, -3.0]} span={2.2} rotationY={Math.PI / 2} label="ARMORY · CYBER-RIG" color="#FF9E00" />
+      {/* ================= INTERIOR FRAMED GLASS PARTITIONS & DOORWAY PORTALS (28x16 synced!) ================= */}
+      {/* Armory | Holotable Partition (x = 8 -> world -5.5) */}
+      <FramedGlassWall position={[-5.5, 0, -5.8]} length={3.2} rotationY={Math.PI / 2} accent="#FF9E00" />
+      <CyberDoorwayPortal position={[-5.5, 0, -2.5]} span={2.6} rotationY={Math.PI / 2} label="ARMORY · CYBER-RIG" color="#FF9E00" />
 
-      {/* Holotable | Medbay Partition + Doorway */}
-      <FramedGlassWall position={[4.5, 0, -5.8]} length={3.4} rotationY={Math.PI / 2} accent="#00FF9D" />
-      <CyberDoorwayPortal position={[4.5, 0, -3.0]} span={2.2} rotationY={Math.PI / 2} label="MEDBAY · PSYCH" color="#00FF9D" />
+      {/* Holotable | Medbay Partition (x = 16 -> world +2.5) */}
+      <FramedGlassWall position={[2.5, 0, -5.8]} length={3.2} rotationY={Math.PI / 2} accent="#00FF9D" />
+      <CyberDoorwayPortal position={[2.5, 0, -2.5]} span={2.6} rotationY={Math.PI / 2} label="MEDBAY · PSYCH" color="#00FF9D" />
 
-      {/* North-South Corridor Divider with Overhead Room Portals */}
-      <FramedGlassWall position={[-9.5, 0, -0.5]} length={4.2} accent="#FCEE0A" />
-      <CyberDoorwayPortal position={[-6.0, 0, -0.5]} span={2.6} label="DECOMPRESSION LOUNGE" color="#FF2A85" />
-      <FramedGlassWall position={[-3.2, 0, -0.5]} length={2.8} accent="#00F0FF" />
-      <CyberDoorwayPortal position={[-0.2, 0, -0.5]} span={2.8} label="HOLOTABLE DECK" color="#00F0FF" />
-      <CyberDoorwayPortal position={[3.2, 0, -0.5]} span={2.4} label="AV HANGAR BAY" color="#FCEE0A" />
-      <FramedGlassWall position={[8.2, 0, -0.5]} length={7.2} accent="#00FF9D" />
+      {/* North-South Corridor Divider (y = 7 -> world -0.5) */}
+      <FramedGlassWall position={[-11.2, 0, -0.5]} length={4.2} accent="#FCEE0A" />
+      <CyberDoorwayPortal position={[-7.5, 0, -0.5]} span={3.0} label="DECOMPRESSION LOUNGE" color="#FF2A85" />
+      <FramedGlassWall position={[-4.8, 0, -0.5]} length={2.2} accent="#00F0FF" />
+      <CyberDoorwayPortal position={[-2.2, 0, -0.5]} span={2.8} label="HOLOTABLE DECK" color="#00F0FF" />
+      <FramedGlassWall position={[0.2, 0, -0.5]} length={1.8} accent="#00F0FF" />
+      <CyberDoorwayPortal position={[2.8, 0, -0.5]} span={3.0} label="AV HANGAR BAY" color="#FCEE0A" />
+      <FramedGlassWall position={[6.8, 0, -0.5]} length={4.8} accent="#00FF9D" />
+      <CyberDoorwayPortal position={[10.8, 0, -0.5]} span={3.0} label="FLIGHT DECK EAST" color="#FCEE0A" />
 
-      {/* Lounge | AV Hangar Divider */}
-      <FramedGlassWall position={[-0.5, 0, 5.2]} length={4.6} rotationY={Math.PI / 2} accent="#FCEE0A" />
+      {/* Lounge | AV Hangar Divider (x = 12 -> world -1.5, doorway at north y=8..10) */}
+      <FramedGlassWall position={[-1.5, 0, 5.2]} length={4.4} rotationY={Math.PI / 2} accent="#FCEE0A" />
 
       {/* ================= SUSPENDED LINEAR CYBERPUNK LED LIGHT FIXTURES ================= */}
-      <CyberLinearLight position={[-7.5, 2.55, -3.8]} length={3.2} color="#FF9E00" />
-      <CyberLinearLight position={[0.0, 2.55, -4.0]} length={4.2} color="#00F0FF" />
-      <CyberLinearLight position={[7.5, 2.55, -3.8]} length={3.2} color="#00FF9D" />
-      <CyberLinearLight position={[-6.0, 2.55, 3.6]} length={4.4} color="#FF2A85" />
-      <CyberLinearLight position={[5.8, 2.55, 3.6]} length={4.8} color="#FCEE0A" />
+      <CyberLinearLight position={[-9.5, 2.55, -3.8]} length={3.2} color="#FF9E00" />
+      <CyberLinearLight position={[-2.0, 2.55, -4.0]} length={4.2} color="#00F0FF" />
+      <CyberLinearLight position={[7.5, 2.55, -3.8]} length={4.6} color="#00FF9D" />
+      <CyberLinearLight position={[-7.5, 2.55, 3.6]} length={4.6} color="#FF2A85" />
+      <CyberLinearLight position={[6.5, 3.45, 3.6]} length={5.8} color="#FCEE0A" />
 
       {/* ================= DETAILED CYBERPUNK 2077 ROOM INTERIORS ================= */}
       <HolotableDeckInterior />
@@ -1262,7 +1316,7 @@ export function PrecinctHqScene({
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [17, 15.5, 18.5], fov: 32, near: 0.5, far: 140 }}
+        camera={{ position: [19, 17, 21], fov: 33, near: 0.5, far: 150 }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
       >
         <color attach="background" args={['#0b1124']} />

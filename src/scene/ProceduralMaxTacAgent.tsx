@@ -452,7 +452,23 @@ export function ProceduralMaxTacAgent({
     smoothPos.current.z = THREE.MathUtils.lerp(smoothPos.current.z, tz, posT);
 
     if (rootRef.current) {
-      rootRef.current.position.set(smoothPos.current.x, 0, smoothPos.current.z);
+      const avAlt = kinematicsEngine.av.hangarAltitude;
+      const isBoarded = k.boardingPhase === 'BOARDED';
+      const isEntering = k.boardingPhase === 'ENTERING';
+      // Step cleanly onto elevated Manticore AV cabin deck (y = 0.42) & ride up with AV liftoff
+      const deckY = isBoarded
+        ? 0.42 + avAlt * 6.2
+        : isEntering
+          ? 0.24
+          : 0;
+      rootRef.current.position.set(smoothPos.current.x, deckY, smoothPos.current.z);
+      // Hide operatives once the AV has lifted off out of the Penthouse Hangar
+      rootRef.current.visible = !(
+        isBoarded &&
+        (kinematicsEngine.av.state === 'IN_TRANSIT' ||
+          kinematicsEngine.av.state === 'ON_STATION' ||
+          avAlt > 0.72)
+      );
     }
 
     if (k.isMoving && (Math.abs(k.facingX) > 0.01 || Math.abs(k.facingY) > 0.01)) {
