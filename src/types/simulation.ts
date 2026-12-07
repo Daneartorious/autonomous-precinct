@@ -70,7 +70,7 @@ export type StandingPosture =
   | 'MANDATORY_PSYCH_EVAL';
 
 export type SimSpeed = 0 | 1 | 2;
-export type ActiveView = 'HQ' | 'CITY';
+export type ActiveView = 'HQ' | 'CITY' | 'ROSTER';
 export type CommsTier = 'SYSTEM' | 'TIER1_BARK' | 'TIER2_BANTER' | 'TIER3_TACTICAL' | 'OVERWATCH' | 'MEETING';
 
 export interface OperativeSkill {

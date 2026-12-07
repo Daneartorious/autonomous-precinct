@@ -69,7 +69,7 @@ export const INITIAL_AGENTS: Record<AgentId, AgentState> = {
     role: 'Netrunner',
     accentColor: '#00F0FF',
     personalitySummary:
-      'Sleep-deprived, razor-sharp cynic who uncovers corporate cover-ups behind cyberpsycho spikes. Runs on synthetic espresso and black-market ICE breakers.',
+      'Towering, heavily chromed netrunner with facial neural implants and a sharp, cynical streak. Uncovers corporate cover-ups behind cyberpsycho spikes while running on synthetic espresso.',
     voiceStyle:
       'Sarcastic, deadpan netrunner slang (ICE, daemon, flatline, Blackwall bleed). Drops dry observations in the Lounge.',
     conflictAxis:
@@ -123,10 +123,10 @@ export const INITIAL_AGENTS: Record<AgentId, AgentState> = {
     id: 'kael',
     name: 'Kael',
     callsign: 'MAX-03',
-    role: 'Heavy Breacher',
+    role: 'Agile Mantis Breacher',
     accentColor: '#FF003C',
     personalitySummary:
-      'High-chrome cyborg walking the razor edge of cyberpsychosis. Blunt dark humor, restless when idle, despises mandatory psych evals and corporate PR.',
+      'Fast, lean medium-armored cyborg built for lethal Mantis Blade agility—walking the razor edge of cyberpsychosis. Blunt dark humor, restless when idle, despises mandatory psych evals.',
     voiceStyle:
       'Gravelly, gallows humor, aggressive shorthand. Respects raw competence, mocks hesitation.',
     conflictAxis:
