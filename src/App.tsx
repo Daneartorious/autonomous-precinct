@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   Building2,
   FastForward,
@@ -10,6 +11,7 @@ import {
   Radio,
   RotateCcw,
   ShieldAlert,
+  Siren,
   UserCheck,
   Users,
   Volume2,
@@ -18,6 +20,7 @@ import {
 import { AgentInspectorDrawer } from './components/AgentInspectorDrawer';
 import { ByokSettingsModal } from './components/ByokSettingsModal';
 import { SquadRosterPanel } from './components/SquadRosterPanel';
+import { cognitiveEngine } from './engine/cognitiveEngine';
 import { kinematicsEngine } from './engine/kinematics';
 import { requestSquadMeeting } from './llm/client';
 import { cognitiveQueue } from './llm/queue';
@@ -45,6 +48,8 @@ export function App() {
   const agents = usePrecinctStore((s) => s.agents);
   const affinityMatrix = usePrecinctStore((s) => s.affinityMatrix);
   const ledger = usePrecinctStore((s) => s.ledger);
+  const districts = usePrecinctStore((s) => s.districts);
+  const activeIncident = usePrecinctStore((s) => s.activeIncident);
   const comms = usePrecinctStore((s) => s.comms);
   const queueInFlight = usePrecinctStore((s) => s.queueInFlight);
   const queuePending = usePrecinctStore((s) => s.queuePending);
@@ -70,9 +75,14 @@ export function App() {
   const [meetingBusy, setMeetingBusy] = useState(false);
 
   useEffect(() => {
-    return cognitiveQueue.subscribe((inFlight, pending) => {
+    cognitiveEngine.start();
+    const unsub = cognitiveQueue.subscribe((inFlight, pending) => {
       setQueueStats(inFlight, pending);
     });
+    return () => {
+      unsub();
+      cognitiveEngine.stop();
+    };
   }, [setQueueStats]);
 
   const handleSelectAgentOnCanvas = (id: AgentId) => {
@@ -83,6 +93,7 @@ export function App() {
   const handleReset = () => {
     resetSimulation();
     kinematicsEngine.reset();
+    cognitiveEngine.reset();
     setInspectorOpen(false);
   };
 
@@ -199,7 +210,7 @@ export function App() {
           <button
             type="button"
             onClick={() => setActiveView('CITY')}
-            className={`cyber-clip-sm flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold tracking-wider transition ${
+            className={`cyber-clip-sm relative flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold tracking-wider transition ${
               activeView === 'CITY'
                 ? 'bg-[#00F0FF] text-[#070A14] shadow-[0_0_16px_rgba(0,240,255,0.35)]'
                 : 'text-[#8FA4C9] hover:bg-[#131D33] hover:text-[#00F0FF]'
@@ -207,6 +218,9 @@ export function App() {
           >
             <Radar className="h-3.5 w-3.5" />
             METRO CITY RADAR
+            {activeIncident && (
+              <span className="ml-1 inline-flex h-2 w-2 animate-ping rounded-full bg-[#FF003C]" />
+            )}
           </button>
           <button
             type="button"
@@ -288,6 +302,103 @@ export function App() {
       {/* Main Split */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Active Incident Alert & Director Controls Banner */}
+          {activeIncident && (
+            <div className="z-30 flex flex-wrap items-center justify-between gap-2 border-b border-[#FF003C]/60 bg-gradient-to-r from-[#240a14] via-[#1a0b18] to-[#120b1a] px-3.5 py-2 text-xs">
+              <div className="flex items-center gap-2.5">
+                <Siren className="h-4 w-4 animate-pulse text-[#FF003C]" />
+                <span className="font-black tracking-widest text-[#FF003C]">
+                  {activeIncident.stage}
+                </span>
+                <span className="text-[#FCEE0A]">
+                  {districts[activeIncident.districtId].name.toUpperCase()}
+                </span>
+                {activeIncident.stage === 'AV_IN_TRANSIT' && (
+                  <span className="border border-[#00F0FF]/50 bg-[#00F0FF]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#00F0FF]">
+                    ETA {activeIncident.etaSeconds}s
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                {(activeIncident.stage === 'SIGNAL_ANOMALY' ||
+                  activeIncident.stage === 'LOCAL_OVERWHELMED') && (
+                  <button
+                    type="button"
+                    onClick={() => cognitiveEngine.overrideAuthorizeNow()}
+                    className="cyber-clip-sm border border-[#FCEE0A] bg-[#FCEE0A]/20 px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#FCEE0A] transition hover:bg-[#FCEE0A] hover:text-[#070A14]"
+                  >
+                    AUTHORIZE MAXTAC NOW
+                  </button>
+                )}
+                {activeView !== 'CITY' && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveView('CITY')}
+                    className="cyber-clip-sm border border-[#00F0FF] bg-[#00F0FF]/20 px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#00F0FF] transition hover:bg-[#00F0FF] hover:text-[#070A14]"
+                  >
+                    {activeIncident.stage === 'FIELD_ENGAGEMENT'
+                      ? 'WATCH 3D SAT-LINK'
+                      : 'OPEN CITY RADAR'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => cognitiveEngine.forceSquadRecall()}
+                  className="cyber-clip-sm border border-[#FF003C]/70 bg-[#FF003C]/15 px-2.5 py-1 text-[10px] font-bold tracking-wider text-[#FF003C] transition hover:bg-[#FF003C] hover:text-white"
+                >
+                  FORCE RECALL
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Contextual Overwatch Field Intervention Decision Overlay */}
+          {activeIncident?.awaitingOverwatch && activeIncident.overwatchChoices.length > 0 && (
+            <div className="cyber-clip absolute top-14 left-1/2 z-40 w-[min(92%,580px)] -translate-x-1/2 border-2 border-[#FCEE0A] bg-[#070B16]/96 p-4 shadow-[0_0_40px_rgba(252,238,10,0.28)]">
+              <div className="mb-1.5 flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-black tracking-[0.18em] text-[#FCEE0A]">
+                  <AlertTriangle className="h-4 w-4 text-[#FF003C]" />
+                  <span>OVERWATCH TACTICAL INTERVENTION</span>
+                </div>
+                <span className="border border-[#FF003C]/60 bg-[#FF003C]/20 px-2 py-0.5 text-[10px] font-bold text-[#FF003C]">
+                  VANCE AUTO-CALLS IN 8s
+                </span>
+              </div>
+              <p className="mb-3 text-xs text-[#D6E3FA]">{activeIncident.overwatchPrompt}</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {activeIncident.overwatchChoices.map((choice) => (
+                  <button
+                    key={choice.id}
+                    type="button"
+                    onClick={() => void cognitiveEngine.submitOverwatchDecision(choice.label, true)}
+                    className="cyber-clip-sm flex flex-col justify-between border border-[#1F2B42] bg-[#0E1526] p-2.5 text-left transition hover:border-[#FCEE0A] hover:bg-[#16213b]"
+                  >
+                    <div>
+                      <div className="mb-1 flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-bold text-[#FCEE0A]">{choice.label}</span>
+                        <span
+                          className={`px-1 py-0.5 text-[8px] font-bold ${
+                            choice.riskTag === 'CRITICAL'
+                              ? 'bg-[#FF003C]/25 text-[#FF003C]'
+                              : choice.riskTag === 'HIGH'
+                                ? 'bg-[#FF9E00]/25 text-[#FF9E00]'
+                                : 'bg-[#00FF9D]/20 text-[#00FF9D]'
+                          }`}
+                        >
+                          {choice.riskTag}
+                        </span>
+                      </div>
+                      <p className="text-[10px] leading-snug text-[#9bb0d4]">
+                        {choice.description}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {activeView === 'HQ' && (
             <>
               {/* Holotable Command Bar */}
