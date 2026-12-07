@@ -10,16 +10,30 @@ import {
   Radio,
   RotateCcw,
   ShieldAlert,
+  UserCheck,
   Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { AgentInspectorDrawer } from './components/AgentInspectorDrawer';
 import { ByokSettingsModal } from './components/ByokSettingsModal';
 import { SquadRosterPanel } from './components/SquadRosterPanel';
+import { kinematicsEngine } from './engine/kinematics';
 import { requestSquadMeeting } from './llm/client';
 import { cognitiveQueue } from './llm/queue';
+import { CityRadarScene } from './scene/CityRadarScene';
+import { PrecinctHqScene } from './scene/PrecinctHqScene';
 import { formatSimClock, usePrecinctStore } from './store/usePrecinctStore';
-import type { AgentId, DistrictId } from './types/simulation';
+import type { AgentId, CommsMessage } from './types/simulation';
+
+const AGENT_IDS: AgentId[] = ['vance', 'nyx', 'kael', 'sora'];
+
+function getCommsAccent(msg: CommsMessage, agents: ReturnType<typeof usePrecinctStore.getState>['agents']): string {
+  if (msg.speakerId === 'OVERWATCH') return '#FCEE0A';
+  if (msg.speakerId === 'DISPATCH') return '#FF2A85';
+  if (msg.speakerId in agents) return agents[msg.speakerId as AgentId].accentColor;
+  return '#00F0FF';
+}
 
 export function App() {
   const simMinutes = usePrecinctStore((s) => s.simMinutes);
@@ -31,13 +45,14 @@ export function App() {
   const agents = usePrecinctStore((s) => s.agents);
   const affinityMatrix = usePrecinctStore((s) => s.affinityMatrix);
   const ledger = usePrecinctStore((s) => s.ledger);
-  const districts = usePrecinctStore((s) => s.districts);
   const comms = usePrecinctStore((s) => s.comms);
   const queueInFlight = usePrecinctStore((s) => s.queueInFlight);
   const queuePending = usePrecinctStore((s) => s.queuePending);
+  const selectedAgentId = usePrecinctStore((s) => s.selectedAgentId);
 
   const setSimSpeed = usePrecinctStore((s) => s.setSimSpeed);
   const setActiveView = usePrecinctStore((s) => s.setActiveView);
+  const setSelectedAgentId = usePrecinctStore((s) => s.setSelectedAgentId);
   const toggleAudioMuted = usePrecinctStore((s) => s.toggleAudioMuted);
   const setByokDrawerOpen = usePrecinctStore((s) => s.setByokDrawerOpen);
   const setQueueStats = usePrecinctStore((s) => s.setQueueStats);
@@ -49,6 +64,8 @@ export function App() {
   const resetSimulation = usePrecinctStore((s) => s.resetSimulation);
 
   const [sidebarTab, setSidebarTab] = useState<'COMMS' | 'LEDGER'>('COMMS');
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [forceHelmets, setForceHelmets] = useState(false);
   const [meetingTopic, setMeetingTopic] = useState('');
   const [meetingBusy, setMeetingBusy] = useState(false);
 
@@ -58,11 +75,24 @@ export function App() {
     });
   }, [setQueueStats]);
 
+  const handleSelectAgentOnCanvas = (id: AgentId) => {
+    setSelectedAgentId(id);
+    setInspectorOpen(true);
+  };
+
+  const handleReset = () => {
+    resetSimulation();
+    kinematicsEngine.reset();
+    setInspectorOpen(false);
+  };
+
   const handleCallHolotableBriefing = async () => {
     const topic = meetingTopic.trim() || 'Review Night City threat telemetry and squad readiness';
     if (meetingBusy) return;
     setMeetingBusy(true);
     setMeetingTopic('');
+
+    kinematicsEngine.summonSquadToHolotable();
 
     pushComms({
       tier: 'OVERWATCH',
@@ -82,17 +112,20 @@ export function App() {
       standingPosture,
     });
 
-    for (const line of result.data.lines) {
+    result.data.lines.forEach((line, idx) => {
       const speaker = agents[line.speakerId];
-      pushComms({
-        tier: 'MEETING',
-        speakerId: line.speakerId,
-        speakerLabel: `${speaker.name.toUpperCase()} // ${speaker.callsign}`,
-        text: line.speech,
-        thought: line.thought,
-        zone: 'HOLOTABLE',
-      });
-    }
+      window.setTimeout(() => {
+        kinematicsEngine.showBubble(line.speakerId, line.speech, 5800);
+        pushComms({
+          tier: 'MEETING',
+          speakerId: line.speakerId,
+          speakerLabel: `${speaker.name.toUpperCase()} // ${speaker.callsign}`,
+          text: line.speech,
+          thought: line.thought,
+          zone: 'HOLOTABLE',
+        });
+      }, idx * 2400);
+    });
 
     if (result.data.recommendedPosture) {
       setStandingPosture(result.data.recommendedPosture);
@@ -117,46 +150,47 @@ export function App() {
       tier: 'SYSTEM',
       speakerId: 'DISPATCH',
       speakerLabel: 'HOLOTABLE BRIEFING',
-      text: `Briefing concluded (${result.meta.source} / ${result.meta.model}, ${result.meta.latencyMs}ms). Posture: ${result.data.recommendedPosture ?? standingPosture}.`,
+      text: `Briefing queued (${result.meta.source} / ${result.meta.model}, ${result.meta.latencyMs}ms). Posture: ${result.data.recommendedPosture ?? standingPosture}.`,
     });
     setMeetingBusy(false);
   };
 
   return (
-    <div className="relative flex h-full w-full flex-col bg-[#080B12] text-[#E6EDF7]">
+    <div className="relative flex h-full w-full flex-col bg-[#070A14] text-[#E6EDF7]">
       <div className="crt-scanlines pointer-events-none absolute inset-0 z-40" />
 
-      {/* Top Tactical Header */}
-      <header className="z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#1C2536] bg-[#0F1522]/95 px-4 py-2.5">
+      {/* Top Cyberpunk 2077 Tactical Header */}
+      <header className="z-20 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#FCEE0A]/40 bg-gradient-to-r from-[#0E1526] via-[#111930] to-[#0E1526] px-4 py-2 shadow-[0_4px_24px_rgba(0,0,0,0.6)]">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center border border-[#FCEE0A] bg-[#FCEE0A]/10 text-[#FCEE0A]">
-            <ShieldAlert className="h-4 w-4" />
+          <div className="cyber-clip-sm flex h-9 w-9 items-center justify-center border border-[#FCEE0A] bg-[#FCEE0A]/15 text-[#FCEE0A] shadow-[0_0_14px_rgba(252,238,10,0.28)]">
+            <ShieldAlert className="h-5 w-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-sm font-bold tracking-[0.2em] text-[#FCEE0A]">
+              <h1 className="text-sm font-black tracking-[0.22em] text-[#FCEE0A]">
                 MAXTAC // OVERWATCH
               </h1>
-              <span className="border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-1.5 py-0.5 text-[10px] text-[#00F0FF]">
+              <span className="cyber-clip-sm border border-[#00F0FF]/55 bg-[#00F0FF]/15 px-2 py-0.5 text-[10px] font-bold text-[#00F0FF]">
                 {formatSimClock(simMinutes)} NC
               </span>
             </div>
-            <p className="text-[10px] tracking-widest text-[#6B7A99]">
-              POSTURE: <span className="text-[#00FF9D]">{standingPosture}</span> • QUEUE:{' '}
-              {queueInFlight}/2 ({queuePending} queued)
+            <p className="text-[10px] tracking-widest text-[#7B8EB0]">
+              POSTURE:{' '}
+              <span className="font-bold text-[#00FF9D]">{standingPosture}</span> • QUEUE:{' '}
+              <span className="text-[#FF2A85]">{queueInFlight}/2</span> ({queuePending} queued)
             </p>
           </div>
         </div>
 
         {/* Tab Switcher */}
-        <div className="flex items-center border border-[#1C2536] bg-[#080B12]">
+        <div className="flex items-center gap-1 border border-[#1F2B42] bg-[#070A14] p-0.5">
           <button
             type="button"
             onClick={() => setActiveView('HQ')}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold tracking-wider transition ${
+            className={`cyber-clip-sm flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold tracking-wider transition ${
               activeView === 'HQ'
-                ? 'bg-[#FCEE0A] text-[#080B12]'
-                : 'text-[#8FA2C2] hover:text-[#E6EDF7]'
+                ? 'bg-[#FCEE0A] text-[#070A14] shadow-[0_0_16px_rgba(252,238,10,0.35)]'
+                : 'text-[#8FA4C9] hover:bg-[#131D33] hover:text-[#FCEE0A]'
             }`}
           >
             <Building2 className="h-3.5 w-3.5" />
@@ -165,29 +199,41 @@ export function App() {
           <button
             type="button"
             onClick={() => setActiveView('CITY')}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold tracking-wider transition ${
+            className={`cyber-clip-sm flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold tracking-wider transition ${
               activeView === 'CITY'
-                ? 'bg-[#00F0FF] text-[#080B12]'
-                : 'text-[#8FA2C2] hover:text-[#E6EDF7]'
+                ? 'bg-[#00F0FF] text-[#070A14] shadow-[0_0_16px_rgba(0,240,255,0.35)]'
+                : 'text-[#8FA4C9] hover:bg-[#131D33] hover:text-[#00F0FF]'
             }`}
           >
             <Radar className="h-3.5 w-3.5" />
             METRO CITY RADAR
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('ROSTER')}
+            className={`cyber-clip-sm flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold tracking-wider transition ${
+              activeView === 'ROSTER'
+                ? 'bg-[#FF2A85] text-[#FFFFFF] shadow-[0_0_16px_rgba(255,42,133,0.4)]'
+                : 'text-[#8FA4C9] hover:bg-[#131D33] hover:text-[#FF2A85]'
+            }`}
+          >
+            <UserCheck className="h-3.5 w-3.5" />
+            SQUAD DETAILS
+          </button>
         </div>
 
-        {/* Speed, Audio, BYOK, Reset */}
+        {/* Controls */}
         <div className="flex items-center gap-2">
-          <div className="flex items-center border border-[#1C2536] bg-[#080B12]">
+          <div className="flex items-center border border-[#1F2B42] bg-[#070A14]">
             {([0, 1, 2] as const).map((speed) => (
               <button
                 key={speed}
                 type="button"
                 onClick={() => setSimSpeed(speed)}
-                className={`flex items-center gap-1 px-2 py-1 text-[11px] font-bold transition ${
+                className={`flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold transition ${
                   simSpeed === speed
-                    ? 'bg-[#00F0FF]/20 text-[#00F0FF]'
-                    : 'text-[#6B7A99] hover:text-[#E6EDF7]'
+                    ? 'bg-[#00F0FF]/25 text-[#00F0FF]'
+                    : 'text-[#7B8EB0] hover:text-[#E6EDF7]'
                 }`}
               >
                 {speed === 0 ? (
@@ -206,18 +252,22 @@ export function App() {
             type="button"
             onClick={toggleAudioMuted}
             title={audioMuted ? 'Unmute Tactical Audio' : 'Mute Tactical Audio'}
-            className="border border-[#1C2536] bg-[#080B12] p-1.5 text-[#8FA2C2] transition hover:border-[#00F0FF] hover:text-[#00F0FF]"
+            className="border border-[#1F2B42] bg-[#070A14] p-1.5 text-[#8FA4C9] transition hover:border-[#00F0FF] hover:text-[#00F0FF]"
           >
-            {audioMuted ? <VolumeX className="h-4 w-4 text-[#FF003C]" /> : <Volume2 className="h-4 w-4" />}
+            {audioMuted ? (
+              <VolumeX className="h-4 w-4 text-[#FF003C]" />
+            ) : (
+              <Volume2 className="h-4 w-4" />
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => setByokDrawerOpen(true)}
-            className={`flex items-center gap-1.5 border px-2.5 py-1.5 text-xs font-bold tracking-wider transition ${
+            className={`cyber-clip-sm flex items-center gap-1.5 border px-3 py-1.5 text-xs font-bold tracking-wider transition ${
               byok.offlineMode
-                ? 'border-[#FF9E00]/60 bg-[#FF9E00]/10 text-[#FF9E00] hover:bg-[#FF9E00]/20'
-                : 'border-[#00FF9D]/60 bg-[#00FF9D]/10 text-[#00FF9D] hover:bg-[#00FF9D]/20'
+                ? 'border-[#FF9E00]/75 bg-[#FF9E00]/15 text-[#FF9E00] hover:bg-[#FF9E00]/25'
+                : 'border-[#00FF9D]/75 bg-[#00FF9D]/15 text-[#00FF9D] hover:bg-[#00FF9D]/25'
             }`}
           >
             <KeyRound className="h-3.5 w-3.5" />
@@ -226,25 +276,25 @@ export function App() {
 
           <button
             type="button"
-            onClick={resetSimulation}
+            onClick={handleReset}
             title="Reset Simulation State (preserves API keys)"
-            className="border border-[#1C2536] bg-[#080B12] p-1.5 text-[#6B7A99] transition hover:border-[#FF003C] hover:text-[#FF003C]"
+            className="border border-[#1F2B42] bg-[#070A14] p-1.5 text-[#7B8EB0] transition hover:border-[#FF003C] hover:text-[#FF003C]"
           >
             <RotateCcw className="h-4 w-4" />
           </button>
         </div>
       </header>
 
-      {/* Main Split: Switchable Viewport + Persistent Live Comms Sidebar */}
+      {/* Main Split */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        <main className="flex min-w-0 flex-1 flex-col overflow-y-auto p-4">
-          {activeView === 'HQ' ? (
-            <div className="flex h-full flex-col gap-4">
-              {/* Overwatch Holotable Briefing Bar */}
-              <div className="flex flex-wrap items-center gap-2 border border-[#00F0FF]/30 bg-[#0F1522]/90 px-3.5 py-2.5">
-                <div className="flex items-center gap-2 text-[11px] font-bold tracking-wider text-[#00F0FF]">
-                  <Users className="h-4 w-4" />
-                  <span>HOLOTABLE COMMAND:</span>
+        <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+          {activeView === 'HQ' && (
+            <>
+              {/* Holotable Command Bar */}
+              <div className="z-20 flex flex-wrap items-center gap-2 border-b border-[#00F0FF]/25 bg-[#0E1526]/95 px-3.5 py-2">
+                <div className="flex items-center gap-1.5 text-[10px] font-bold tracking-widest text-[#00F0FF]">
+                  <Users className="h-3.5 w-3.5" />
+                  <span>HOLOTABLE COMMAND</span>
                 </div>
                 <input
                   type="text"
@@ -253,71 +303,132 @@ export function App() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') void handleCallHolotableBriefing();
                   }}
-                  placeholder='Summon all 4 operatives (e.g. "Address Kael chromeLoad" or "Switch to strict non-lethal")...'
-                  className="min-w-[240px] flex-1 border border-[#1C2536] bg-[#080B12] px-2.5 py-1.5 text-xs text-[#E6EDF7] outline-none focus:border-[#00F0FF]"
+                  placeholder='Summon squad to Holotable (e.g. "Address Kael chromeLoad" or "Switch to strict non-lethal")...'
+                  className="min-w-[200px] flex-1 border border-[#1F2B42] bg-[#070A14] px-3 py-1.5 text-xs text-[#E6EDF7] outline-none focus:border-[#00F0FF]"
                 />
                 <button
                   type="button"
                   disabled={meetingBusy}
                   onClick={() => void handleCallHolotableBriefing()}
-                  className="border border-[#00F0FF] bg-[#00F0FF]/15 px-3 py-1.5 text-xs font-bold tracking-wider text-[#00F0FF] transition hover:bg-[#00F0FF]/25 disabled:opacity-50"
+                  className="cyber-clip-sm border border-[#00F0FF] bg-[#00F0FF]/20 px-3.5 py-1.5 text-[11px] font-bold tracking-wider text-[#00F0FF] transition hover:bg-[#00F0FF] hover:text-[#070A14] disabled:opacity-50"
                 >
-                  {meetingBusy ? 'BRIEFING ACTIVE...' : 'CALL BRIEFING'}
+                  {meetingBusy ? 'BRIEFING...' : 'CALL BRIEFING'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForceHelmets((v) => !v)}
+                  title="Preview Combat Ready Stance (Auto-ON during City Alerts)"
+                  className={`cyber-clip-sm border px-2.5 py-1.5 text-[10px] font-bold tracking-wider transition ${
+                    forceHelmets
+                      ? 'border-[#FF003C] bg-[#FF003C]/20 text-[#FF003C]'
+                      : 'border-[#1F2B42] bg-[#070A14] text-[#8FA4C9] hover:border-[#FCEE0A] hover:text-[#FCEE0A]'
+                  }`}
+                >
+                  {forceHelmets ? 'STANCE: COMBAT READY' : 'STANCE: HQ IDLE'}
                 </button>
               </div>
 
-              {/* Milestone 1 Roster, Skills & Direct Comms */}
-              <div className="min-h-0 flex-1">
-                <SquadRosterPanel />
+              {/* 2.5D Cyberpunk Precinct HQ Diorama */}
+              <div className="relative min-h-0 flex-1">
+                <PrecinctHqScene
+                  onSelectAgent={handleSelectAgentOnCanvas}
+                  forceHelmets={forceHelmets}
+                />
+                <AgentInspectorDrawer
+                  agentId={inspectorOpen ? selectedAgentId : null}
+                  onClose={() => setInspectorOpen(false)}
+                />
               </div>
+
+              {/* Bottom Live Squad Telemetry Strip with Mini Bars */}
+              <div className="z-20 grid grid-cols-2 gap-2 border-t border-[#1F2B42] bg-[#0E1526]/98 px-3 py-2 sm:grid-cols-4">
+                {AGENT_IDS.map((id) => {
+                  const a = agents[id];
+                  const active = inspectorOpen && selectedAgentId === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleSelectAgentOnCanvas(id)}
+                      className={`cyber-clip-sm flex flex-col gap-1.5 border px-3 py-2 text-left transition ${
+                        active
+                          ? 'border-[#FCEE0A] bg-[#131E36] shadow-[0_0_16px_rgba(252,238,10,0.16)]'
+                          : 'border-[#1F2B42] bg-[#080D1A] hover:border-[#00F0FF]/60'
+                      }`}
+                      style={{ borderLeftWidth: '3px', borderLeftColor: a.accentColor }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[11px] font-bold tracking-wider text-[#E6EDF7]">
+                          {a.name.toUpperCase()}
+                        </span>
+                        <span
+                          className="text-[9px] font-bold tracking-wider"
+                          style={{ color: a.accentColor }}
+                        >
+                          {a.zone}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[9px]">
+                        <div>
+                          <div className="mb-0.5 flex justify-between text-[#9bb0d4]">
+                            <span>STR</span>
+                            <span className="text-[#FF9E00]">{a.cortisol}%</span>
+                          </div>
+                          <div className="h-1 bg-[#1A2438]">
+                            <div
+                              className="h-full bg-[#FF9E00]"
+                              style={{ width: `${a.cortisol}%` }}
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <div className="mb-0.5 flex justify-between text-[#9bb0d4]">
+                            <span>CHR</span>
+                            <span className={a.chromeLoad >= 75 ? 'font-bold text-[#FF003C]' : 'text-[#00F0FF]'}>
+                              {a.chromeLoad}%
+                            </span>
+                          </div>
+                          <div className="h-1 bg-[#1A2438]">
+                            <div
+                              className="h-full"
+                              style={{
+                                width: `${a.chromeLoad}%`,
+                                backgroundColor: a.chromeLoad >= 75 ? '#FF003C' : '#00F0FF',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {activeView === 'CITY' && (
+            <div className="relative min-h-0 flex-1">
+              <CityRadarScene />
             </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {(Object.keys(districts) as DistrictId[]).map((id) => {
-                const d = districts[id];
-                return (
-                  <div
-                    key={id}
-                    className="border border-[#1C2536] bg-[#0F1522]/85 p-4"
-                  >
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-xs font-bold tracking-wider text-[#FCEE0A]">
-                        {d.name.toUpperCase()}
-                      </span>
-                      <span className="text-[10px] text-[#00F0FF]">{d.code}</span>
-                    </div>
-                    <p className="mb-3 text-[11px] text-[#8FA2C2]">{d.signatureTrait}</p>
-                    <div className="space-y-1.5 text-[11px]">
-                      <div className="flex justify-between">
-                        <span className="text-[#6B7A99]">THREAT INDEX</span>
-                        <span className="font-bold text-[#FF003C]">{d.threatIndex}/100</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#6B7A99]">CORPORATE HEAT</span>
-                        <span className="font-bold text-[#FF9E00]">{d.corporateHeat}/100</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-[#6B7A99]">CIVILIAN DENSITY</span>
-                        <span className="font-bold text-[#00F0FF]">{d.civilianDensity}/100</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+          )}
+
+          {activeView === 'ROSTER' && (
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              <SquadRosterPanel />
             </div>
           )}
         </main>
 
         {/* Right Persistent Sidebar: Live Comms & Episodic Ledger */}
-        <aside className="flex w-80 shrink-0 flex-col border-l border-[#1C2536] bg-[#0F1522]/90 xl:w-96">
-          <div className="grid grid-cols-2 border-b border-[#1C2536]">
+        <aside className="flex w-80 shrink-0 flex-col border-l border-[#1F2B42] bg-[#0B1120] xl:w-96">
+          <div className="grid grid-cols-2 border-b border-[#1F2B42] bg-[#0E1526]">
             <button
               type="button"
               onClick={() => setSidebarTab('COMMS')}
               className={`flex items-center justify-center gap-1.5 py-2.5 text-[11px] font-bold tracking-widest transition ${
                 sidebarTab === 'COMMS'
-                  ? 'border-b-2 border-[#FCEE0A] bg-[#080B12] text-[#FCEE0A]'
-                  : 'text-[#6B7A99] hover:text-[#E6EDF7]'
+                  ? 'border-b-2 border-[#FCEE0A] bg-[#070A14] text-[#FCEE0A]'
+                  : 'text-[#7B8EB0] hover:text-[#E6EDF7]'
               }`}
             >
               <Radio className="h-3.5 w-3.5" />
@@ -328,8 +439,8 @@ export function App() {
               onClick={() => setSidebarTab('LEDGER')}
               className={`flex items-center justify-center gap-1.5 py-2.5 text-[11px] font-bold tracking-widest transition ${
                 sidebarTab === 'LEDGER'
-                  ? 'border-b-2 border-[#00F0FF] bg-[#080B12] text-[#00F0FF]'
-                  : 'text-[#6B7A99] hover:text-[#E6EDF7]'
+                  ? 'border-b-2 border-[#FF2A85] bg-[#070A14] text-[#FF2A85]'
+                  : 'text-[#7B8EB0] hover:text-[#E6EDF7]'
               }`}
             >
               <BookOpen className="h-3.5 w-3.5" />
@@ -339,48 +450,44 @@ export function App() {
 
           <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
             {sidebarTab === 'COMMS' ? (
-              comms.map((msg) => (
-                <div
-                  key={msg.id}
-                  className="border border-[#1C2536] bg-[#080B12]/90 p-2.5 text-xs"
-                >
-                  <div className="mb-1 flex items-center justify-between gap-2 text-[10px]">
-                    <span
-                      className={`font-bold tracking-wider ${
-                        msg.tier === 'OVERWATCH'
-                          ? 'text-[#FCEE0A]'
-                          : msg.tier === 'MEETING'
-                            ? 'text-[#00FF9D]'
-                            : msg.tier === 'SYSTEM'
-                              ? 'text-[#6B7A99]'
-                              : 'text-[#00F0FF]'
-                      }`}
-                    >
-                      {msg.speakerLabel}
-                    </span>
-                    <span className="text-[#6B7A99]">{msg.simTimeLabel}</span>
+              comms.map((msg) => {
+                const accent = getCommsAccent(msg, agents);
+                return (
+                  <div
+                    key={msg.id}
+                    className="cyber-clip-sm border border-[#1F2B42] bg-[#0E1526]/90 p-2.5 text-xs shadow-sm"
+                    style={{ borderLeftWidth: '3px', borderLeftColor: accent }}
+                  >
+                    <div className="mb-1 flex items-center justify-between gap-2 text-[10px]">
+                      <span className="font-bold tracking-wider" style={{ color: accent }}>
+                        {msg.speakerLabel}
+                      </span>
+                      <span className="text-[#7B8EB0]">{msg.simTimeLabel}</span>
+                    </div>
+                    <p className="leading-relaxed text-[#E8F0FF]">{msg.text}</p>
+                    {msg.thought && (
+                      <p className="mt-1 text-[10px] italic text-[#7B8EB0]">
+                        thought: {msg.thought}
+                      </p>
+                    )}
                   </div>
-                  <p className="leading-relaxed text-[#E6EDF7]">{msg.text}</p>
-                  {msg.thought && (
-                    <p className="mt-1 text-[10px] italic text-[#6B7A99]">
-                      thought: {msg.thought}
-                    </p>
-                  )}
-                </div>
-              ))
+                );
+              })
             ) : (
               ledger.map((entry) => (
                 <div
                   key={entry.id}
-                  className="border border-[#1C2536] bg-[#080B12]/90 p-2.5 text-xs"
+                  className="cyber-clip-sm border border-[#1F2B42] border-l-[3px] border-l-[#FF2A85] bg-[#0E1526]/90 p-2.5 text-xs"
                 >
                   <div className="mb-1 flex items-center justify-between text-[10px]">
-                    <span className="font-bold text-[#FCEE0A]">{entry.category}</span>
-                    <span className="text-[#6B7A99]">{entry.simTimeLabel}</span>
+                    <span className="font-bold tracking-wider text-[#FCEE0A]">
+                      {entry.category}
+                    </span>
+                    <span className="text-[#7B8EB0]">{entry.simTimeLabel}</span>
                   </div>
-                  <p className="leading-relaxed text-[#C7D4EA]">{entry.summary}</p>
+                  <p className="leading-relaxed text-[#D0DDF5]">{entry.summary}</p>
                   {entry.outcome && (
-                    <div className="mt-1.5 inline-block border border-[#00F0FF]/40 bg-[#00F0FF]/10 px-1.5 py-0.5 text-[9px] text-[#00F0FF]">
+                    <div className="mt-1.5 inline-block border border-[#00F0FF]/50 bg-[#00F0FF]/15 px-1.5 py-0.5 text-[9px] font-bold text-[#00F0FF]">
                       OUTCOME: {entry.outcome}
                     </div>
                   )}
