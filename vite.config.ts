@@ -34,10 +34,18 @@ function llmDevProxyPlugin(): Plugin {
         }
 
         try {
-          const forwardHeaders: Record<string, string> = {};
+          const forwardHeaders: Record<string, string> = {
+            Accept: 'application/json',
+            'User-Agent': 'MAXTAC-Overwatch/1.0',
+          };
           const authHeader = req.headers.authorization;
           if (typeof authHeader === 'string' && authHeader.trim()) {
-            forwardHeaders.Authorization = authHeader;
+            forwardHeaders.Authorization = authHeader.trim();
+            // Also pass x-api-key only if caller explicitly provided it
+          }
+          const xApiKey = req.headers['x-api-key'];
+          if (typeof xApiKey === 'string' && xApiKey.trim()) {
+            forwardHeaders['x-api-key'] = xApiKey.trim();
           }
           const contentType = req.headers['content-type'];
           if (typeof contentType === 'string' && contentType.trim()) {
@@ -51,23 +59,28 @@ function llmDevProxyPlugin(): Plugin {
             method,
             headers: forwardHeaders,
             body,
+            redirect: 'follow',
           });
 
           const text = await upstream.text();
-          res.statusCode = upstream.status;
-          res.setHeader(
-            'Content-Type',
-            upstream.headers.get('content-type') ?? 'application/json',
-          );
-          res.end(text);
+          if (!res.headersSent) {
+            res.statusCode = upstream.status;
+            res.setHeader(
+              'Content-Type',
+              upstream.headers.get('content-type') ?? 'application/json',
+            );
+            res.end(text);
+          }
         } catch (err) {
-          res.statusCode = 502;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(
-            JSON.stringify({
-              error: err instanceof Error ? err.message : 'Upstream proxy request failed',
-            }),
-          );
+          if (!res.headersSent) {
+            res.statusCode = 502;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(
+              JSON.stringify({
+                error: err instanceof Error ? err.message : 'Upstream proxy request failed',
+              }),
+            );
+          }
         }
       });
     },

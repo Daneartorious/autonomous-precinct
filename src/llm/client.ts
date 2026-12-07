@@ -54,8 +54,73 @@ export interface LlmResult<T> {
   meta: LlmCallMeta;
 }
 
-function normalizeBaseUrl(raw: string): string {
-  return raw.trim().replace(/\/+$/, '');
+export function normalizeBaseUrl(raw: string): string {
+  let clean = raw.trim().replace(/\/+$/, '');
+  // Strip accidental full endpoint paths if user pasted /chat/completions or /models
+  clean = clean.replace(/\/chat\/completions$/i, '');
+  clean = clean.replace(/\/models$/i, '');
+  return clean.replace(/\/+$/, '');
+}
+
+function buildBaseUrlCandidates(raw: string): string[] {
+  const clean = normalizeBaseUrl(raw);
+  if (!clean) return [];
+  const candidates = [clean];
+  // If user omitted /v1 (e.g. https://router.example.com), also probe /v1 automatically
+  if (!/\/v\d+(?:beta)?$/i.test(clean) && !/\/openai$/i.test(clean)) {
+    candidates.push(`${clean}/v1`);
+  }
+  return candidates;
+}
+
+function extractModelIdsFromPayload(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object') return [];
+
+  const list: unknown[] = Array.isArray(payload)
+    ? payload
+    : Array.isArray((payload as { data?: unknown[] }).data)
+      ? (payload as { data: unknown[] }).data
+      : Array.isArray((payload as { models?: unknown[] }).models)
+        ? (payload as { models: unknown[] }).models
+        : [];
+
+  const ids: string[] = [];
+  for (const item of list) {
+    if (typeof item === 'string' && item.trim()) {
+      ids.push(item.trim());
+    } else if (item && typeof item === 'object') {
+      const rec = item as { id?: unknown; name?: unknown; model?: unknown };
+      const id =
+        typeof rec.id === 'string'
+          ? rec.id.trim()
+          : typeof rec.name === 'string'
+            ? rec.name.trim()
+            : typeof rec.model === 'string'
+              ? rec.model.trim()
+              : '';
+      if (id) ids.push(id);
+    }
+  }
+
+  return Array.from(new Set(ids)).slice(0, 120);
+}
+
+function summarizeHttpError(status: number, text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return `HTTP ${status}`;
+  if (/^<!doctype html|^<html/i.test(trimmed)) {
+    return `HTTP ${status} (HTML page returned — check Base URL /v1 path)`;
+  }
+  try {
+    const json = JSON.parse(trimmed) as { error?: string | { message?: string }; message?: string };
+    const msg =
+      typeof json.error === 'string'
+        ? json.error
+        : json.error?.message || json.message || trimmed.slice(0, 140);
+    return `HTTP ${status}: ${msg}`;
+  } catch {
+    return `HTTP ${status}: ${trimmed.slice(0, 140)}`;
+  }
 }
 
 async function fetchOpenAiCompatible(params: {
@@ -72,7 +137,9 @@ async function fetchOpenAiCompatible(params: {
   const started = performance.now();
 
   try {
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+    };
     if (apiKey.trim()) {
       headers.Authorization = `Bearer ${apiKey.trim()}`;
     }
@@ -218,103 +285,157 @@ async function executeStructuredCall<T extends z.ZodTypeAny>(params: {
 export async function discoverProviderModels(
   profile: ProviderProfile,
   useDevProxy: boolean,
-): Promise<{ ok: boolean; models: string[]; latencyMs: number; message: string }> {
-  const baseUrl = normalizeBaseUrl(profile.baseUrl);
-  if (!baseUrl) {
+): Promise<{
+  ok: boolean;
+  models: string[];
+  latencyMs: number;
+  message: string;
+  resolvedBaseUrl?: string;
+}> {
+  const candidates = buildBaseUrlCandidates(profile.baseUrl);
+  if (candidates.length === 0) {
     return { ok: false, models: [], latencyMs: 0, message: 'Base URL is required' };
   }
 
-  try {
-    const res = await fetchOpenAiCompatible({
-      targetUrl: `${baseUrl}/models`,
-      method: 'GET',
-      apiKey: profile.apiKey,
-      useDevProxy,
-      timeoutMs: 10_000,
-    });
+  let lastError = 'Connection failed';
+  let lastLatency = 0;
 
-    if (!res.ok) {
+  for (const baseUrl of candidates) {
+    try {
+      const res = await fetchOpenAiCompatible({
+        targetUrl: `${baseUrl}/models`,
+        method: 'GET',
+        apiKey: profile.apiKey,
+        useDevProxy,
+        timeoutMs: 12_000,
+      });
+      lastLatency = res.latencyMs;
+
+      if (!res.ok) {
+        lastError = summarizeHttpError(res.status, res.text);
+        continue;
+      }
+
+      if (/^<!doctype html|^<html/i.test(res.text.trim())) {
+        lastError = `HTML returned at ${baseUrl}/models`;
+        continue;
+      }
+
+      let json: unknown;
+      try {
+        json = JSON.parse(res.text);
+      } catch {
+        lastError = `Invalid JSON response from ${baseUrl}/models`;
+        continue;
+      }
+
+      const models = extractModelIdsFromPayload(json);
       return {
-        ok: false,
-        models: [],
+        ok: true,
+        models,
         latencyMs: res.latencyMs,
-        message: `HTTP ${res.status}: ${res.text.slice(0, 120)}`,
+        resolvedBaseUrl: baseUrl,
+        message: `Connected (${res.latencyMs}ms) — ${models.length} models loaded`,
       };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Connection failed';
     }
-
-    const json = JSON.parse(res.text) as { data?: Array<{ id?: string }> };
-    const models = Array.from(
-      new Set(
-        (json.data ?? [])
-          .map((m) => m.id?.trim())
-          .filter((id): id is string => Boolean(id)),
-      ),
-    ).slice(0, 80);
-
-    return {
-      ok: true,
-      models,
-      latencyMs: res.latencyMs,
-      message: `Connected (${res.latencyMs}ms) — ${models.length} models discovered`,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      models: [],
-      latencyMs: 0,
-      message: err instanceof Error ? err.message : 'Connection failed',
-    };
   }
+
+  // Fallback for local Ollama native /api/tags endpoint
+  if (profile.kind === 'local') {
+    const ollamaRoot = normalizeBaseUrl(profile.baseUrl).replace(/\/v1$/i, '');
+    try {
+      const res = await fetchOpenAiCompatible({
+        targetUrl: `${ollamaRoot}/api/tags`,
+        method: 'GET',
+        apiKey: '',
+        useDevProxy,
+        timeoutMs: 8_000,
+      });
+      if (res.ok) {
+        const json = JSON.parse(res.text) as unknown;
+        const models = extractModelIdsFromPayload(json);
+        return {
+          ok: true,
+          models,
+          latencyMs: res.latencyMs,
+          resolvedBaseUrl: `${ollamaRoot}/v1`,
+          message: `Ollama connected (${res.latencyMs}ms) — ${models.length} local models`,
+        };
+      }
+    } catch {
+      // Keep original error
+    }
+  }
+
+  return {
+    ok: false,
+    models: [],
+    latencyMs: lastLatency,
+    message: lastError,
+  };
 }
 
 export async function testProviderConnection(
   profile: ProviderProfile,
   useDevProxy: boolean,
-): Promise<{ ok: boolean; latencyMs: number; message: string; models: string[] }> {
+): Promise<{
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+  models: string[];
+  resolvedBaseUrl?: string;
+}> {
   const discovered = await discoverProviderModels(profile, useDevProxy);
   if (discovered.ok) {
     return discovered;
   }
 
   // Fallback ping via tiny chat completion for endpoints without /models
-  const baseUrl = normalizeBaseUrl(profile.baseUrl);
-  try {
-    const res = await fetchOpenAiCompatible({
-      targetUrl: `${baseUrl}/chat/completions`,
-      method: 'POST',
-      apiKey: profile.apiKey,
-      useDevProxy,
-      timeoutMs: 14_000,
-      body: {
-        model: profile.model,
-        messages: [{ role: 'user', content: 'Respond with OK.' }],
-        max_tokens: 8,
-      },
-    });
+  const candidates = buildBaseUrlCandidates(profile.baseUrl);
+  let lastError = discovered.message;
+  let lastLatency = discovered.latencyMs;
 
-    if (!res.ok) {
+  for (const baseUrl of candidates) {
+    try {
+      const res = await fetchOpenAiCompatible({
+        targetUrl: `${baseUrl}/chat/completions`,
+        method: 'POST',
+        apiKey: profile.apiKey,
+        useDevProxy,
+        timeoutMs: 14_000,
+        body: {
+          model: profile.model || 'gpt-4o-mini',
+          messages: [{ role: 'user', content: 'Respond with OK.' }],
+          max_tokens: 8,
+        },
+      });
+      lastLatency = res.latencyMs;
+
+      if (!res.ok) {
+        lastError = summarizeHttpError(res.status, res.text);
+        continue;
+      }
+
       return {
-        ok: false,
+        ok: true,
         latencyMs: res.latencyMs,
-        message: `HTTP ${res.status}: ${res.text.slice(0, 140)}`,
-        models: [],
+        resolvedBaseUrl: baseUrl,
+        message: `Chat endpoint OK (${res.latencyMs}ms)`,
+        models: profile.model ? [profile.model] : [],
       };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Connection error';
     }
-
-    return {
-      ok: true,
-      latencyMs: res.latencyMs,
-      message: `Chat endpoint OK (${res.latencyMs}ms)`,
-      models: profile.model ? [profile.model] : [],
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      latencyMs: 0,
-      message: err instanceof Error ? err.message : 'Connection error',
-      models: [],
-    };
   }
+
+  return {
+    ok: false,
+    latencyMs: lastLatency,
+    message: lastError,
+    models: [],
+  };
 }
 
 export function requestAgentIntent(params: {
