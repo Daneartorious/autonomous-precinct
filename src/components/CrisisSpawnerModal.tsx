@@ -28,6 +28,7 @@ export function CrisisSpawnerModal({
   const [districtId, setDistrictId] = useState<DistrictId>('kabuki_market');
   const [severity, setSeverity] = useState<number>(82);
   const [archetype, setArchetype] = useState<string>('RANDOM');
+  const [fastTrack, setFastTrack] = useState<boolean>(false);
 
   if (!open) return null;
 
@@ -37,6 +38,7 @@ export function CrisisSpawnerModal({
       districtId,
       severity,
       archetype === 'RANDOM' ? undefined : archetype,
+      fastTrack,
     );
     setActiveView('CITY');
     onClose();
@@ -135,6 +137,23 @@ export function CrisisSpawnerModal({
               ))}
             </select>
           </div>
+          {/* Optional Fast-Track AV Drop */}
+          <label className="flex cursor-pointer items-center justify-between border border-[#00F0FF]/35 bg-[#0E1526] px-3 py-2.5">
+            <div>
+              <div className="text-xs font-bold tracking-wider text-[#00F0FF]">
+                FAST-TRACK AV HOT-DROP (OPTIONAL)
+              </div>
+              <div className="text-[10px] text-[#9bb0d4]">
+                Skip escalation &amp; transit timers — drop straight into the seeded 3D RTS Sat-Link in ~1.5s
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={fastTrack}
+              onChange={(e) => setFastTrack(e.target.checked)}
+              className="h-4 w-4 accent-[#00F0FF]"
+            />
+          </label>
         </div>
 
         {/* Footer */}

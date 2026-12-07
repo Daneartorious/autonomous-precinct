@@ -71,8 +71,14 @@ class CognitiveSimulationEngine {
 
   /**
    * Director Trigger: Spawn a City Incident in a specific district immediately.
+   * When fastTrack=true, skips escalation & transit delays to drop straight into 3D Sat-Link combat.
    */
-  spawnCityIncident(districtId: DistrictId, severity = 78, archetype?: string): void {
+  spawnCityIncident(
+    districtId: DistrictId,
+    severity = 78,
+    archetype?: string,
+    fastTrack = false,
+  ): void {
     const store = usePrecinctStore.getState();
     if (store.activeIncident) return;
 
@@ -88,23 +94,24 @@ class CognitiveSimulationEngine {
       threatIndex: Math.max(district.threatIndex, severity),
     });
 
-    tacticalAudio.playDispatchChime(store.audioMuted, false);
+    tacticalAudio.playDispatchChime(store.audioMuted, fastTrack);
 
     const incident: ActiveIncident = {
       id: `inc-${Date.now()}`,
       districtId,
-      stage: 'SIGNAL_ANOMALY',
+      stage: fastTrack ? 'AV_IN_TRANSIT' : 'SIGNAL_ANOMALY',
       severity,
       seed,
+      approach: fastTrack ? 'SURGICAL_BREACH' : undefined,
       startedAt: Date.now(),
-      etaSeconds: 0,
+      etaSeconds: fastTrack ? 1 : 0,
       phases: [],
       currentPhaseIndex: 0,
       awaitingOverwatch: false,
       overwatchChoices: [],
     };
 
-    this.stageElapsedSec = 0;
+    this.stageElapsedSec = fastTrack ? 6.0 : 0;
     this.phaseElapsedMs = 0;
     this.emittedPhaseCommsIndex = -1;
     this.briefingPending = false;
@@ -112,14 +119,26 @@ class CognitiveSimulationEngine {
     this.lastAutoIncidentAt = Date.now();
 
     store.setActiveIncident(incident);
-    store.pushComms({
-      tier: 'TIER3_TACTICAL',
-      speakerId: 'nyx',
-      speakerLabel: 'NYX // MAX-02',
-      text: `Signal anomaly in ${district.name} (${district.code}): ${seed.subjectLabel}. Scrubbing NCPD feeds now.`,
-      districtId,
-    });
-    kinematicsEngine.showBubble('nyx', `Anomaly ping in ${district.name}!`, 6000);
+    if (fastTrack) {
+      kinematicsEngine.sealAvDoorsForTakeoff();
+      kinematicsEngine.setAvIncidentState('IN_TRANSIT', districtId, 0.85);
+      store.pushComms({
+        tier: 'OVERWATCH',
+        speakerId: 'OVERWATCH',
+        speakerLabel: 'OVERWATCH // FAST-TRACK DROP',
+        text: `Priority hot-drop authorized in ${district.name}: ${seed.subjectLabel}. AV-551 descending to Sat-Link sector.`,
+        districtId,
+      });
+    } else {
+      store.pushComms({
+        tier: 'TIER3_TACTICAL',
+        speakerId: 'nyx',
+        speakerLabel: 'NYX // MAX-02',
+        text: `Signal anomaly in ${district.name} (${district.code}): ${seed.subjectLabel}. Scrubbing NCPD feeds now.`,
+        districtId,
+      });
+      kinematicsEngine.showBubble('nyx', `Anomaly ping in ${district.name}!`, 6000);
+    }
   }
 
   /**
