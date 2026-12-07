@@ -12,7 +12,7 @@
 
 - **Genre:** Autonomous multi-agent tactical simulation (**strictly NOT** a manual arcade/action game).
 - **User Role:** **Overwatch / Director** — observes a living 2.5D MaxTac headquarters and Night City threat grid, inspects operative psychology, issues free-text direct comms/orders, and optionally intervenes during high-stakes field crises.
-- **Zero External Assets:** **100% procedural**. All visuals are rendered via HTML5 2D Canvas (2.5D isometric projection, extruded geometry, pixel-rigged sprites, vector FX) and CSS cyberpunk HUD styling. All audio is synthesized in real time via the native **Web Audio API**. External `.png`, `.jpg`, `.svg` sprites, `.glb`/3D models, `.mp3`/`.wav` audio files, or external CDN asset URLs are strictly forbidden.
+- **Zero External Assets:** **100% procedural**. All visuals are rendered via **Procedural Three.js / React Three Fiber (2.5D Isometric Diorama Camera)** using purely code-generated meshes, lighting, and shaders (zero `.glb`, `.gltf`, `.png`, `.jpg`, or external textures) plus CSS cyberpunk HUD styling. All audio is synthesized in real time via the native **Web Audio API**.
 
 ---
 
@@ -24,7 +24,7 @@
 | **State Management** | Zustand | Decoupled from 60 FPS Canvas loop (`store.getState()` + external mutable kinematics map) |
 | **Schema Validation** | Zod | Strict runtime validation + tolerant JSON extraction for all LLM outputs |
 | **HUD Icons** | `lucide-react` | Restricted to HUD controls/panels only (never inside Canvas viewport) |
-| **Rendering** | HTML5 2D Canvas (2.5D Isometric) | Multi-layer / cached static floor + 60 FPS dynamic entity/FX pass |
+| **Rendering** | Procedural Three.js + React Three Fiber (`2.5D` Isometric Diorama) | 100% code-generated 3D meshes, neon lighting & shadows (0 external `.glb`/textures); `useFrame` decoupled from React state |
 | **Audio** | Native Web Audio API | Synthesized radio squelch, dispatch chimes, muffled tactical FX |
 | **Dev Proxy** | Vite Server Middleware | CORS-free proxy (`/api/llm-proxy`) for local Ollama & third-party OpenAI-compatible endpoints |
 
