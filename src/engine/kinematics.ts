@@ -1,9 +1,11 @@
 import { usePrecinctStore } from '../store/usePrecinctStore';
 import type { AgentAction, AgentId, DistrictId, ZoneId } from '../types/simulation';
 import {
+  AV_BOARDING_ASSIGNMENT,
   INITIAL_AGENT_POSITIONS,
   isTileWalkable,
   pickZoneWaypoint,
+  resolveStaticWallAndPropCollisions,
   type GridPoint,
 } from './hqMap';
 import { findHqPath } from './pathfinding';
@@ -19,6 +21,7 @@ export interface AgentKinematics {
   isMoving: boolean;
   facingX: number;
   facingY: number;
+  boardingPhase: 'NONE' | 'APPROACHING' | 'ENTERING' | 'BOARDED';
   activityProgress: number; // 0..100
   nextRoamAt: number;
   nextBarkAt: number;
@@ -35,6 +38,7 @@ export interface AvFlightKinematics {
   progress: number; // 0..1 along city trajectory
   hangarAltitude: number; // 0..1 vertical takeoff in HQ
   thrusterGlow: number;
+  doorTarget: number; // 0 = closed, 1 = slid open rearward
   stationTimer: number;
 }
 
@@ -123,6 +127,7 @@ function createInitialKinematics(): Record<AgentId, AgentKinematics> {
       isMoving: false,
       facingX: 1,
       facingY: 1,
+      boardingPhase: 'NONE',
       activityProgress: agents[id].activityProgress,
       nextRoamAt: now + 6000 + Math.random() * 8000,
       nextBarkAt: now + 3500 + Math.random() * 5000,
@@ -143,6 +148,7 @@ class PrecinctKinematicsEngine {
     progress: 0,
     hangarAltitude: 0,
     thrusterGlow: 0.25,
+    doorTarget: 0,
     stationTimer: 0,
   };
   private statTickAccum = 0;
@@ -156,6 +162,7 @@ class PrecinctKinematicsEngine {
       progress: 0,
       hangarAltitude: 0,
       thrusterGlow: 0.25,
+      doorTarget: 0,
       stationTimer: 0,
     };
     this.statTickAccum = 0;
@@ -192,13 +199,57 @@ class PrecinctKinematicsEngine {
   }
 
   summonSquadToHangar(): void {
+    // Open Left & Right AV side doors rearward and route 2 agents to Left door + 2 to Right door!
+    this.av.doorTarget = 1;
     for (const id of AGENT_IDS) {
-      this.commandAgentToZone(id, 'AV_HANGAR');
+      const k = this.agents[id];
+      const assign = AV_BOARDING_ASSIGNMENT[id];
+      k.assignedZone = 'AV_HANGAR';
+      k.boardingPhase = 'APPROACHING';
+      k.spotLabel = `${assign.side} AV Door`;
+      k.path = findHqPath({ x: k.gridX, y: k.gridY }, assign.approach);
+      k.nextRoamAt = performance.now() + 60_000;
       usePrecinctStore.getState().updateAgent(id, {
         targetZone: 'AV_HANGAR',
         action: 'BOARD_AV',
       });
     }
+  }
+
+  areAllAgentsBoarded(): boolean {
+    return AGENT_IDS.every((id) => this.agents[id].boardingPhase === 'BOARDED');
+  }
+
+  sealAvDoorsForTakeoff(): void {
+    // Ensure any straggler snaps cleanly inside cabin before doors seal
+    for (const id of AGENT_IDS) {
+      const k = this.agents[id];
+      const seat = AV_BOARDING_ASSIGNMENT[id].cabinSeat;
+      k.gridX = seat.x;
+      k.gridY = seat.y;
+      k.path = [];
+      k.isMoving = false;
+      k.boardingPhase = 'BOARDED';
+    }
+    this.av.doorTarget = 0;
+  }
+
+  disembarkSquadFromAv(): void {
+    // Slide doors open and step 2 operatives out Left door + 2 out Right door!
+    this.av.doorTarget = 1;
+    for (const id of AGENT_IDS) {
+      const k = this.agents[id];
+      const approach = AV_BOARDING_ASSIGNMENT[id].approach;
+      k.boardingPhase = 'NONE';
+      k.gridX = approach.x;
+      k.gridY = approach.y;
+      k.path = [];
+    }
+    window.setTimeout(() => {
+      if (this.av.state === 'DOCKED') {
+        this.av.doorTarget = 0;
+      }
+    }, 2600);
   }
 
   setAvIncidentState(
@@ -214,9 +265,11 @@ class PrecinctKinematicsEngine {
     if (state === 'DOCKED') {
       this.av.hangarAltitude = 0;
     } else if (state === 'LAUNCHING') {
+      this.av.doorTarget = 0;
       this.av.hangarAltitude = 0.05;
       this.av.thrusterGlow = 1;
     } else if (state === 'IN_TRANSIT' || state === 'ON_STATION') {
+      this.av.doorTarget = 0;
       this.av.hangarAltitude = 1;
       this.av.thrusterGlow = 1;
     }
@@ -236,6 +289,7 @@ class PrecinctKinematicsEngine {
       progress: 0,
       hangarAltitude: 0,
       thrusterGlow: 1,
+      doorTarget: 0,
       stationTimer: 0,
     };
     const store = usePrecinctStore.getState();
@@ -263,8 +317,8 @@ class PrecinctKinematicsEngine {
       const k = this.agents[id];
       const agent = store.agents[id];
 
-      // Sync if store requested a different zone (e.g. Direct Order or Meeting)
-      if (agent.targetZone !== k.assignedZone) {
+      // Sync if store requested a different zone (only when not mid-boarding into AV!)
+      if (k.boardingPhase === 'NONE' && agent.targetZone !== k.assignedZone) {
         this.commandAgentToZone(id, agent.targetZone);
       }
 
@@ -279,13 +333,45 @@ class PrecinctKinematicsEngine {
         k.bubbleExpiresAt = nowMs + 6800;
       }
 
+      // Handle 2+2 Side-Door Physical Boarding into Hollow AV Cabin
+      if (k.boardingPhase === 'BOARDED') {
+        k.isMoving = false;
+        k.walkPhase = 0;
+        continue;
+      }
+
+      if (k.boardingPhase === 'ENTERING') {
+        const seat = AV_BOARDING_ASSIGNMENT[id].cabinSeat;
+        const dx = seat.x - k.gridX;
+        const dy = seat.y - k.gridY;
+        const dist = Math.hypot(dx, dy);
+        const enterStep = 3.2 * scaledDt;
+        k.isMoving = true;
+        k.walkPhase += scaledDt * 9.5;
+        k.facingX = dx;
+        k.facingY = dy;
+        if (dist <= enterStep) {
+          k.gridX = seat.x;
+          k.gridY = seat.y;
+          k.isMoving = false;
+          k.boardingPhase = 'BOARDED';
+          // Face outward toward open side door while seated
+          k.facingX = AV_BOARDING_ASSIGNMENT[id].side === 'LEFT' ? -1 : 1;
+          k.facingY = 0;
+        } else {
+          k.gridX += (dx / dist) * enterStep;
+          k.gridY += (dy / dist) * enterStep;
+        }
+        continue;
+      }
+
       // Move along A* path
       if (k.path.length > 0) {
         const next = k.path[0];
         const dx = next.x - k.gridX;
         const dy = next.y - k.gridY;
         const dist = Math.hypot(dx, dy);
-        const speedTilesPerSec = 3.1;
+        const speedTilesPerSec = k.boardingPhase === 'APPROACHING' ? 4.1 : 3.1;
         const stepDist = speedTilesPerSec * scaledDt;
 
         k.isMoving = true;
@@ -304,6 +390,9 @@ class PrecinctKinematicsEngine {
             if (agent.zone !== k.assignedZone) {
               store.updateAgent(id, { zone: k.assignedZone });
             }
+            if (k.boardingPhase === 'APPROACHING') {
+              k.boardingPhase = 'ENTERING';
+            }
           }
         } else {
           k.gridX += (dx / dist) * stepDist;
@@ -314,6 +403,11 @@ class PrecinctKinematicsEngine {
         k.walkPhase = 0;
         k.activityProgress = (k.activityProgress + scaledDt * 11) % 100;
 
+        if (k.boardingPhase === 'APPROACHING') {
+          k.boardingPhase = 'ENTERING';
+          continue;
+        }
+
         // Tier 1 Ambient Barks (0 tokens)
         if (nowMs >= k.nextBarkAt && nowMs >= k.bubbleExpiresAt) {
           const barks = AMBIENT_BARKS[id][k.assignedZone];
@@ -323,8 +417,8 @@ class PrecinctKinematicsEngine {
           k.nextBarkAt = nowMs + 9500 + Math.random() * 9000;
         }
 
-        // Autonomous lore-accurate HQ rotation
-        if (nowMs >= k.nextRoamAt) {
+        // Autonomous lore-accurate HQ rotation (paused during active deployment!)
+        if (!store.activeIncident && nowMs >= k.nextRoamAt) {
           const nextZone = this.pickNextIdleZone(id, agent);
           const nextAction = this.actionForZone(nextZone);
           this.commandAgentToZone(id, nextZone);
@@ -334,6 +428,11 @@ class PrecinctKinematicsEngine {
           });
         }
       }
+
+      // Enforce strict static Wall & Furniture/AV AABB collision clamping
+      const clamped = resolveStaticWallAndPropCollisions(k.gridX, k.gridY, false);
+      k.gridX = clamped.x;
+      k.gridY = clamped.y;
     }
 
     // 2.5. Pairwise Body Collider Separation (agents never overlap or clip through each other)
@@ -371,13 +470,16 @@ class PrecinctKinematicsEngine {
   }
 
   private resolveAgentBodyCollisions(dt: number): void {
-    const MIN_SEP = 1.08; // ~1.08m solid body collider diameter
+    const MIN_SEP = 1.08;
     const pushStrength = Math.min(1, dt * 10);
 
     for (let i = 0; i < AGENT_IDS.length; i++) {
       for (let j = i + 1; j < AGENT_IDS.length; j++) {
         const a = this.agents[AGENT_IDS[i]];
         const b = this.agents[AGENT_IDS[j]];
+        // Skip separation while actively entering/seated inside AV cabin
+        if (a.boardingPhase === 'ENTERING' || a.boardingPhase === 'BOARDED') continue;
+        if (b.boardingPhase === 'ENTERING' || b.boardingPhase === 'BOARDED') continue;
 
         let dx = b.gridX - a.gridX;
         let dy = b.gridY - a.gridY;
@@ -386,7 +488,6 @@ class PrecinctKinematicsEngine {
         if (dist >= MIN_SEP) continue;
 
         if (dist < 0.001) {
-          // Deterministic tie-breaker if ever spawned identically
           dx = i % 2 === 0 ? 1 : -1;
           dy = j % 2 === 0 ? 0.5 : -0.5;
           dist = Math.hypot(dx, dy);
@@ -396,18 +497,24 @@ class PrecinctKinematicsEngine {
         const ny = dy / dist;
         const overlap = (MIN_SEP - dist) * 0.52 * pushStrength;
 
-        const nextAx = a.gridX - nx * overlap;
-        const nextAy = a.gridY - ny * overlap;
-        const nextBx = b.gridX + nx * overlap;
-        const nextBy = b.gridY + ny * overlap;
+        const nextA = resolveStaticWallAndPropCollisions(
+          a.gridX - nx * overlap,
+          a.gridY - ny * overlap,
+          false,
+        );
+        const nextB = resolveStaticWallAndPropCollisions(
+          b.gridX + nx * overlap,
+          b.gridY + ny * overlap,
+          false,
+        );
 
-        if (isTileWalkable(Math.round(nextAx), Math.round(nextAy))) {
-          a.gridX = nextAx;
-          a.gridY = nextAy;
+        if (isTileWalkable(Math.round(nextA.x), Math.round(nextA.y))) {
+          a.gridX = nextA.x;
+          a.gridY = nextA.y;
         }
-        if (isTileWalkable(Math.round(nextBx), Math.round(nextBy))) {
-          b.gridX = nextBx;
-          b.gridY = nextBy;
+        if (isTileWalkable(Math.round(nextB.x), Math.round(nextB.y))) {
+          b.gridX = nextB.x;
+          b.gridY = nextB.y;
         }
       }
     }

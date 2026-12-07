@@ -503,21 +503,38 @@ class CognitiveSimulationEngine {
       }
 
       case 'MAXTAC_AUTHORIZED': {
-        if (!this.briefingPending && this.stageElapsedSec >= 7.0) {
-          this.stageElapsedSec = 0;
-          kinematicsEngine.setAvIncidentState('LAUNCHING', inc.districtId, 0);
-          store.setActiveIncident({
-            ...inc,
-            stage: 'AV_IN_TRANSIT',
-            etaSeconds: 7,
-          });
-          store.pushComms({
-            tier: 'SYSTEM',
-            speakerId: 'DISPATCH',
-            speakerLabel: 'AV-01 // LIFTOFF',
-            text: `MaxTac AV-01 airborne en route to ${district.name}. Approach: ${inc.approach ?? 'SURGICAL_BREACH'}.`,
-            districtId: inc.districtId,
-          });
+        const allBoarded = kinematicsEngine.areAllAgentsBoarded();
+        // Wait until all 4 operatives physically board Left/Right doors (or max 13s timeout), then close doors & liftoff!
+        if (!this.briefingPending && ((allBoarded && this.stageElapsedSec >= 5.5) || this.stageElapsedSec >= 13.0)) {
+          // Close sliding side doors before takeoff
+          if (kinematicsEngine.av.doorTarget > 0) {
+            kinematicsEngine.sealAvDoorsForTakeoff();
+            store.pushComms({
+              tier: 'SYSTEM',
+              speakerId: 'DISPATCH',
+              speakerLabel: 'AV-551 // CABIN SEALED',
+              text: 'All 4 MaxTac operatives aboard. Sliding bay doors sealed — spooling quad VTOL thrusters.',
+              districtId: inc.districtId,
+            });
+            break;
+          }
+
+          if (this.stageElapsedSec >= 6.8 || allBoarded) {
+            this.stageElapsedSec = 0;
+            kinematicsEngine.setAvIncidentState('LAUNCHING', inc.districtId, 0);
+            store.setActiveIncident({
+              ...inc,
+              stage: 'AV_IN_TRANSIT',
+              etaSeconds: 7,
+            });
+            store.pushComms({
+              tier: 'SYSTEM',
+              speakerId: 'DISPATCH',
+              speakerLabel: 'AV-551 // LIFTOFF',
+              text: `MaxTac Manticore AV airborne en route to ${district.name}. Approach: ${inc.approach ?? 'SURGICAL_BREACH'}.`,
+              districtId: inc.districtId,
+            });
+          }
         }
         break;
       }
@@ -652,6 +669,7 @@ class CognitiveSimulationEngine {
         kinematicsEngine.setAvIncidentState('RETURNING', inc.districtId, returnProgress);
         if (returnProgress <= 0) {
           kinematicsEngine.setAvIncidentState('DOCKED', null, 0);
+          kinematicsEngine.disembarkSquadFromAv();
           const wasMessy =
             inc.outcome === 'SUBJECT_ESCAPED' ||
             inc.phases.some((p) => p.primitive === 'ROGUE_ACTION' || p.primitive === 'SQUAD_INJURY');
