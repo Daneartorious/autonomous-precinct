@@ -184,3 +184,15 @@ Pure Web Audio API module (`src/audio/synth.ts`) with header Mute/Unmute toggle:
 | **Milestone 2** | 2.5D Isometric Precinct HQ Canvas (5 zones, extruded walls, A* pathfinding, pixel-rigged operatives, non-overlapping bubbles) & 2.5D Metro City Radar (6 districts, wireframe buildings, 3D-arc AV) | `tsc --noEmit` & `npm run build` |
 | **Milestone 3** | Autonomous Cognitive Loop, Tier 1/2/3 dialogue wiring, Incident Escalation Pipeline, Emergent Field Director + 2.5D Tactical Sat-Link renderer & Overwatch intervention | `tsc --noEmit` & `npm run build` |
 | **Milestone 4** | Full Cyberpunk 2077 Overwatch HUD, Agent Inspector + Direct Comms, Crisis Spawner, Procedural Web Audio SFX, 60 FPS profiling & final polish | `tsc --noEmit` & `npm run build` |
+
+---
+
+## 11. Saved Roadmap — Phase 2: Cinematic Battle & Action Polish (Next Up)
+
+Approved ideas saved for the upcoming combat polish pass (100% procedural, 60 FPS):
+1. **District-Themed 3D Combat Arenas:** Unique procedural battlegrounds per sector (Kabuki neon wet alley & stalls, Corpo Plaza glass skybridge, Watson shipping containers & cranes, Pacifica ruined concrete & broken neon).
+2. **Archetype-Specific Cyberpsycho Counter-Attacks:** Sandevistan Vet with dashing afterimage ghost trails, Blackwall Netrunner with glitching ICE dome + 2 hackable security turrets, Full-Borg Berserker with heavy crimson suppressing fire, Panicked Dockworker / Hostage Exec visibly reacting to de-escalation.
+3. **Live Manticore AV Drop-In & Rappel Sequence:** First 2 seconds of `FIELD_ENGAGEMENT` show the AV swooping low with open side bay doors as all 4 operatives physically drop/rappel into formation.
+4. **Dynamic Flanking, Impact VFX & Target Compliance Meter:** Cover-to-cover movement, impact sparks, floating 3D combat callouts (`ICE BREACHED!`, `SANDEVISTAN DODGE!`, `SEDATIVE HIT!`), Hostility vs. Compliance progress bar, and micro camera-shake on heavy breaches/EMPs.
+5. **Fast-Track AV Drop Option:** Optional checkbox in the `SPAWN CRISIS` modal to skip escalation timers and drop directly into 3D Tactical Sat-Link combat on demand.
+
