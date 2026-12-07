@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Cpu,
   KeyRound,
   Loader2,
   PlugZap,
+  RefreshCw,
   Server,
   ShieldAlert,
   WifiOff,
@@ -12,9 +13,16 @@ import {
 } from 'lucide-react';
 import { testProviderConnection } from '../llm/client';
 import { usePrecinctStore } from '../store/usePrecinctStore';
-import type { ProviderProfileId } from '../types/simulation';
+import type { ProviderProfile, ProviderProfileId } from '../types/simulation';
 
 const PROFILE_ORDER: ProviderProfileId[] = ['ollama', 'cloudPrimary', 'cloudSecondary'];
+
+function isProfileReadyForAutoFetch(p: ProviderProfile): boolean {
+  const urlOk = /^https?:\/\/.+/i.test(p.baseUrl.trim());
+  if (!urlOk) return false;
+  if (p.kind === 'local') return true;
+  return p.apiKey.trim().length >= 8;
+}
 
 export function ByokSettingsModal() {
   const open = usePrecinctStore((s) => s.byokDrawerOpen);
@@ -23,22 +31,93 @@ export function ByokSettingsModal() {
   const updateByok = usePrecinctStore((s) => s.updateByok);
   const updateProfile = usePrecinctStore((s) => s.updateProviderProfile);
 
-  const [testingId, setTestingId] = useState<ProviderProfileId | null>(null);
+  const [testingMap, setTestingMap] = useState<Record<ProviderProfileId, boolean>>({
+    ollama: false,
+    cloudPrimary: false,
+    cloudSecondary: false,
+  });
+
+  // Track last tested (baseUrl + apiKey) fingerprint per profile to avoid duplicate auto-fetch loops
+  const lastFetchedSigRef = useRef<Record<ProviderProfileId, string>>({
+    ollama: '',
+    cloudPrimary: '',
+    cloudSecondary: '',
+  });
+
+  const runProfileTest = useCallback(
+    async (id: ProviderProfileId, autoEnableOnSuccess = false) => {
+      const liveByok = usePrecinctStore.getState().byok;
+      const profile = liveByok.profiles[id];
+      const sig = `${profile.baseUrl.trim()}|${profile.apiKey.trim()}|${liveByok.useDevProxy}`;
+      lastFetchedSigRef.current[id] = sig;
+
+      setTestingMap((m) => ({ ...m, [id]: true }));
+      const result = await testProviderConnection(profile, liveByok.useDevProxy);
+
+      const latest = usePrecinctStore.getState().byok.profiles[id];
+      const nextModels = result.models.length > 0 ? result.models : latest.discoveredModels;
+      const shouldAutoPickModel =
+        result.ok &&
+        nextModels.length > 0 &&
+        (!latest.model.trim() || !nextModels.includes(latest.model.trim()));
+
+      updateProfile(id, {
+        ...(result.resolvedBaseUrl ? { baseUrl: result.resolvedBaseUrl } : {}),
+        ...(autoEnableOnSuccess && result.ok ? { enabled: true } : {}),
+        ...(shouldAutoPickModel ? { model: nextModels[0] } : {}),
+        lastTestStatus: result.ok ? 'ok' : 'error',
+        lastTestLatencyMs: result.latencyMs,
+        lastTestMessage: result.message,
+        discoveredModels: nextModels,
+      });
+
+      setTestingMap((m) => ({ ...m, [id]: false }));
+    },
+    [updateProfile],
+  );
+
+  // Auto-fetch models whenever endpoint + API key are entered or when drawer opens with saved keys
+  useEffect(() => {
+    if (!open) return;
+
+    const timers: number[] = [];
+
+    for (const id of PROFILE_ORDER) {
+      const profile = byok.profiles[id];
+      if (!isProfileReadyForAutoFetch(profile)) continue;
+
+      const sig = `${profile.baseUrl.trim()}|${profile.apiKey.trim()}|${byok.useDevProxy}`;
+      if (sig === lastFetchedSigRef.current[id]) continue;
+
+      const timer = window.setTimeout(() => {
+        void runProfileTest(id, true);
+      }, 750);
+      timers.push(timer);
+    }
+
+    return () => {
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, [
+    open,
+    byok.useDevProxy,
+    byok.profiles.ollama.baseUrl,
+    byok.profiles.ollama.apiKey,
+    byok.profiles.cloudPrimary.baseUrl,
+    byok.profiles.cloudPrimary.apiKey,
+    byok.profiles.cloudSecondary.baseUrl,
+    byok.profiles.cloudSecondary.apiKey,
+    runProfileTest,
+  ]);
 
   if (!open) return null;
 
-  const handleTest = async (id: ProviderProfileId) => {
-    setTestingId(id);
-    const profile = byok.profiles[id];
-    const result = await testProviderConnection(profile, byok.useDevProxy);
-    updateProfile(id, {
-      lastTestStatus: result.ok ? 'ok' : 'error',
-      lastTestLatencyMs: result.latencyMs,
-      lastTestMessage: result.message,
-      discoveredModels:
-        result.models.length > 0 ? result.models : profile.discoveredModels,
-    });
-    setTestingId(null);
+  const handleTestAllConfigured = () => {
+    for (const id of PROFILE_ORDER) {
+      if (isProfileReadyForAutoFetch(byok.profiles[id])) {
+        void runProfileTest(id, true);
+      }
+    }
   };
 
   return (
@@ -53,17 +132,27 @@ export function ByokSettingsModal() {
                 BYOK // NEURAL ROUTING &amp; API CONFIG
               </h2>
               <p className="text-[11px] text-[#6B7A99]">
-                Persisted in localStorage • Local Ollama + 2 Third-Party OpenAI-Compatible Profiles
+                Auto-fetches models on valid Base URL + API Key • Persisted in localStorage
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            className="border border-[#1C2536] p-1.5 text-[#6B7A99] transition hover:border-[#FF003C] hover:text-[#FF003C]"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleTestAllConfigured}
+              className="cyber-clip-sm flex items-center gap-1.5 border border-[#00F0FF]/60 bg-[#00F0FF]/15 px-2.5 py-1.5 text-[10px] font-bold tracking-wider text-[#00F0FF] transition hover:bg-[#00F0FF] hover:text-[#080B12]"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              TEST ALL
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="border border-[#1C2536] p-1.5 text-[#6B7A99] transition hover:border-[#FF003C] hover:text-[#FF003C]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -78,7 +167,7 @@ export function ByokSettingsModal() {
                     OFFLINE SIM MODE
                   </div>
                   <div className="text-[10px] text-[#6B7A99]">
-                    0-token heuristic fallback engine
+                    Uncheck to route live LLM calls
                   </div>
                 </div>
               </div>
@@ -153,7 +242,7 @@ export function ByokSettingsModal() {
           <div className="space-y-4">
             {PROFILE_ORDER.map((id) => {
               const profile = byok.profiles[id];
-              const isTesting = testingId === id;
+              const isTesting = testingMap[id];
               return (
                 <div
                   key={id}
@@ -179,9 +268,7 @@ export function ByokSettingsModal() {
                         <input
                           type="checkbox"
                           checked={profile.enabled}
-                          onChange={(e) =>
-                            updateProfile(id, { enabled: e.target.checked })
-                          }
+                          onChange={(e) => updateProfile(id, { enabled: e.target.checked })}
                           className="accent-[#00FF9D]"
                         />
                         Enabled
@@ -190,7 +277,7 @@ export function ByokSettingsModal() {
                       <button
                         type="button"
                         disabled={isTesting}
-                        onClick={() => handleTest(id)}
+                        onClick={() => void runProfileTest(id, true)}
                         className="flex items-center gap-1.5 border border-[#00F0FF]/50 bg-[#00F0FF]/10 px-2.5 py-1 text-[11px] font-semibold text-[#00F0FF] transition hover:bg-[#00F0FF]/20 disabled:opacity-50"
                       >
                         {isTesting ? (
@@ -198,7 +285,7 @@ export function ByokSettingsModal() {
                         ) : (
                           <PlugZap className="h-3.5 w-3.5" />
                         )}
-                        Test Connection
+                        {isTesting ? 'Syncing...' : 'Test & Fetch'}
                       </button>
                     </div>
                   </div>
@@ -206,7 +293,7 @@ export function ByokSettingsModal() {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-[10px] tracking-widest text-[#6B7A99]">
-                        BASE URL (OPENAI-COMPATIBLE)
+                        BASE URL (AUTO-RESOLVES /v1)
                       </label>
                       <input
                         type="text"
@@ -231,9 +318,16 @@ export function ByokSettingsModal() {
                     </div>
 
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[10px] tracking-widest text-[#6B7A99]">
-                        MODEL ID
-                      </label>
+                      <div className="mb-1 flex items-center justify-between">
+                        <label className="text-[10px] tracking-widest text-[#6B7A99]">
+                          MODEL ID ({profile.discoveredModels.length} DISCOVERED)
+                        </label>
+                        {isTesting && (
+                          <span className="text-[10px] text-[#00F0FF]">
+                            Auto-fetching models...
+                          </span>
+                        )}
+                      </div>
                       <div className="flex gap-2">
                         <input
                           type="text"
@@ -252,9 +346,11 @@ export function ByokSettingsModal() {
                             onChange={(e) => {
                               if (e.target.value) updateProfile(id, { model: e.target.value });
                             }}
-                            className="max-w-[200px] border border-[#1C2536] bg-[#080B12] px-2 py-1.5 text-xs text-[#A8B6D0] outline-none"
+                            className="max-w-[240px] border border-[#00F0FF]/40 bg-[#080B12] px-2 py-1.5 text-xs text-[#00F0FF] outline-none"
                           >
-                            <option value="">Discovered ({profile.discoveredModels.length})</option>
+                            <option value="">
+                              Select Model ({profile.discoveredModels.length})
+                            </option>
                             {profile.discoveredModels.map((m) => (
                               <option key={m} value={m}>
                                 {m}
@@ -279,7 +375,7 @@ export function ByokSettingsModal() {
                       ) : (
                         <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                       )}
-                      <span className="truncate">{profile.lastTestMessage}</span>
+                      <span className="break-all">{profile.lastTestMessage}</span>
                     </div>
                   )}
                 </div>

@@ -24,12 +24,12 @@ import { CrisisSpawnerModal } from './components/CrisisSpawnerModal';
 import { SquadRosterPanel } from './components/SquadRosterPanel';
 import { cognitiveEngine } from './engine/cognitiveEngine';
 import { kinematicsEngine } from './engine/kinematics';
-import { requestSquadMeeting } from './llm/client';
+import { requestSquadMeeting, testProviderConnection } from './llm/client';
 import { cognitiveQueue } from './llm/queue';
 import { CityRadarScene } from './scene/CityRadarScene';
 import { PrecinctHqScene } from './scene/PrecinctHqScene';
 import { formatSimClock, usePrecinctStore } from './store/usePrecinctStore';
-import type { AgentId, CommsMessage } from './types/simulation';
+import type { AgentId, CommsMessage, ProviderProfileId } from './types/simulation';
 
 const AGENT_IDS: AgentId[] = ['vance', 'nyx', 'kael', 'sora'];
 
@@ -104,6 +104,44 @@ export function App() {
     const unsub = cognitiveQueue.subscribe((inFlight, pending) => {
       setQueueStats(inFlight, pending);
     });
+
+    // Startup auto-check & model auto-fetch for any API keys already saved in localStorage
+    const liveByok = usePrecinctStore.getState().byok;
+    const ids: ProviderProfileId[] = ['ollama', 'cloudPrimary', 'cloudSecondary'];
+    for (const id of ids) {
+      const p = liveByok.profiles[id];
+      const hasUrl = /^https?:\/\/.+/i.test(p.baseUrl.trim());
+      const hasCred = p.kind === 'local' ? p.enabled : p.apiKey.trim().length >= 8;
+      if (!hasUrl || !hasCred) continue;
+
+      void testProviderConnection(p, liveByok.useDevProxy).then((res) => {
+        const store = usePrecinctStore.getState();
+        const cur = store.byok.profiles[id];
+        const nextModels = res.models.length > 0 ? res.models : cur.discoveredModels;
+        const autoPick =
+          res.ok && nextModels.length > 0 && (!cur.model.trim() || !nextModels.includes(cur.model.trim()));
+
+        store.updateProviderProfile(id, {
+          ...(res.resolvedBaseUrl ? { baseUrl: res.resolvedBaseUrl } : {}),
+          ...(res.ok ? { enabled: true } : {}),
+          ...(autoPick ? { model: nextModels[0] } : {}),
+          lastTestStatus: res.ok ? 'ok' : 'error',
+          lastTestLatencyMs: res.latencyMs,
+          lastTestMessage: res.message,
+          discoveredModels: nextModels,
+        });
+
+        store.pushComms({
+          tier: 'SYSTEM',
+          speakerId: 'DISPATCH',
+          speakerLabel: `BYOK // ${cur.label.toUpperCase()}`,
+          text: res.ok
+            ? `${res.message}${autoPick ? ` (active model: ${nextModels[0]})` : ''}`
+            : `Connection failed: ${res.message}`,
+        });
+      });
+    }
+
     return () => {
       unsub();
       cognitiveEngine.stop();
