@@ -1,4 +1,5 @@
-import { pickRandomSituationSeed } from '../data/districts';
+import { tacticalAudio } from '../audio/synth';
+import { pickRandomSituationSeed, SITUATION_SEEDS } from '../data/districts';
 import {
   requestAgentIntent,
   requestBanterExchange,
@@ -71,16 +72,23 @@ class CognitiveSimulationEngine {
   /**
    * Director Trigger: Spawn a City Incident in a specific district immediately.
    */
-  spawnCityIncident(districtId: DistrictId, severity = 78): void {
+  spawnCityIncident(districtId: DistrictId, severity = 78, archetype?: string): void {
     const store = usePrecinctStore.getState();
     if (store.activeIncident) return;
 
     const district = store.districts[districtId];
-    const seed = pickRandomSituationSeed();
+    const matchedSeed = archetype
+      ? SITUATION_SEEDS.find((s) => s.archetype === archetype)
+      : undefined;
+    const seed = matchedSeed
+      ? { ...matchedSeed, id: `seed-${Date.now()}-${Math.floor(Math.random() * 1000)}` }
+      : pickRandomSituationSeed();
 
     store.updateDistrict(districtId, {
       threatIndex: Math.max(district.threatIndex, severity),
     });
+
+    tacticalAudio.playDispatchChime(store.audioMuted, false);
 
     const incident: ActiveIncident = {
       id: `inc-${Date.now()}`,
@@ -417,6 +425,7 @@ class CognitiveSimulationEngine {
 
     // Squad physically rushes to AV Hangar in 3D HQ
     kinematicsEngine.summonSquadToHangar();
+    tacticalAudio.playDispatchChime(store.audioMuted, true);
 
     store.pushComms({
       tier: 'SYSTEM',
@@ -583,9 +592,10 @@ class CognitiveSimulationEngine {
         const currentPhase: FieldPhase | undefined = inc.phases[inc.currentPhaseIndex];
         if (!currentPhase) break;
 
-        // Emit radio comms & stat deltas once when entering this phase
+        // Emit radio comms, tactical SFX & stat deltas once when entering this phase
         if (this.emittedPhaseCommsIndex < inc.currentPhaseIndex) {
           this.emittedPhaseCommsIndex = inc.currentPhaseIndex;
+          tacticalAudio.playTacticalFx(store.audioMuted, currentPhase.primitive);
           for (const comm of currentPhase.radioComms) {
             const sp = store.agents[comm.speakerId];
             store.pushComms({

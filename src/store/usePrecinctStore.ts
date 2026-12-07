@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { tacticalAudio } from '../audio/synth';
 import { INITIAL_DISTRICTS } from '../data/districts';
 import {
   INITIAL_AFFINITY_MATRIX,
@@ -324,7 +325,11 @@ export const usePrecinctStore = create<PrecinctStore>()(
 
       setStandingPosture: (standingPosture) => set({ standingPosture }),
 
-      pushComms: (msg) =>
+      pushComms: (msg) => {
+        const muted = get().audioMuted;
+        if (msg.tier !== 'SYSTEM') {
+          tacticalAudio.playRadioSquelch(muted);
+        }
         set((s) => {
           const entry: CommsMessage = {
             ...msg,
@@ -335,7 +340,8 @@ export const usePrecinctStore = create<PrecinctStore>()(
           return {
             comms: [entry, ...s.comms].slice(0, MAX_COMMS_MESSAGES),
           };
-        }),
+        });
+      },
 
       updateDistrict: (id, patch) =>
         set((s) => {
