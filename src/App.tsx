@@ -17,8 +17,10 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { tacticalAudio } from './audio/synth';
 import { AgentInspectorDrawer } from './components/AgentInspectorDrawer';
 import { ByokSettingsModal } from './components/ByokSettingsModal';
+import { CrisisSpawnerModal } from './components/CrisisSpawnerModal';
 import { SquadRosterPanel } from './components/SquadRosterPanel';
 import { cognitiveEngine } from './engine/cognitiveEngine';
 import { kinematicsEngine } from './engine/kinematics';
@@ -70,9 +72,32 @@ export function App() {
 
   const [sidebarTab, setSidebarTab] = useState<'COMMS' | 'LEDGER'>('COMMS');
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [crisisModalOpen, setCrisisModalOpen] = useState(false);
   const [forceHelmets, setForceHelmets] = useState(false);
   const [meetingTopic, setMeetingTopic] = useState('');
   const [meetingBusy, setMeetingBusy] = useState(false);
+  const [overwatchSecLeft, setOverwatchSecLeft] = useState(8);
+
+  useEffect(() => {
+    const unlock = () => tacticalAudio.unlock();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeIncident?.awaitingOverwatch || !activeIncident.overwatchDeadlineAt) return;
+    const update = () => {
+      const rem = Math.max(0, Math.ceil((activeIncident.overwatchDeadlineAt! - Date.now()) / 1000));
+      setOverwatchSecLeft(rem);
+    };
+    update();
+    const id = window.setInterval(update, 250);
+    return () => window.clearInterval(id);
+  }, [activeIncident?.awaitingOverwatch, activeIncident?.overwatchDeadlineAt]);
 
   useEffect(() => {
     cognitiveEngine.start();
@@ -277,6 +302,16 @@ export function App() {
 
           <button
             type="button"
+            disabled={Boolean(activeIncident)}
+            onClick={() => setCrisisModalOpen(true)}
+            className="cyber-clip-sm flex items-center gap-1.5 border border-[#FF003C]/80 bg-[#FF003C]/15 px-2.5 py-1.5 text-xs font-bold tracking-wider text-[#FF003C] transition hover:bg-[#FF003C] hover:text-white disabled:opacity-40"
+          >
+            <Siren className="h-3.5 w-3.5" />
+            SPAWN CRISIS
+          </button>
+
+          <button
+            type="button"
             onClick={() => setByokDrawerOpen(true)}
             className={`cyber-clip-sm flex items-center gap-1.5 border px-3 py-1.5 text-xs font-bold tracking-wider transition ${
               byok.offlineMode
@@ -362,7 +397,7 @@ export function App() {
                   <span>OVERWATCH TACTICAL INTERVENTION</span>
                 </div>
                 <span className="border border-[#FF003C]/60 bg-[#FF003C]/20 px-2 py-0.5 text-[10px] font-bold text-[#FF003C]">
-                  VANCE AUTO-CALLS IN 8s
+                  VANCE AUTO-CALLS IN {overwatchSecLeft}s
                 </span>
               </div>
               <p className="mb-3 text-xs text-[#D6E3FA]">{activeIncident.overwatchPrompt}</p>
@@ -610,6 +645,7 @@ export function App() {
       </div>
 
       <ByokSettingsModal />
+      <CrisisSpawnerModal open={crisisModalOpen} onClose={() => setCrisisModalOpen(false)} />
     </div>
   );
 }
